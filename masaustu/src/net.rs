@@ -63,6 +63,13 @@ pub fn get(url: &str, sink: &mut dyn Write) -> io::Result<()> {
             return Err(io::Error::other("izin verilmeyen bir adrese yönlendirildi"));
         }
 
+        // Bağlantı yarıda kesilince okuma hata vermeden biter, gelen boy bildirilenle karşılaştırılır.
+        let mut total = 0u64;
+        let mut length: u32 = 8;
+        let query = HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER64;
+        let announced = (HttpQueryInfoW(request.0, query, (&raw mut total).cast(), &mut length, null_mut()) != 0).then_some(total);
+
+        let mut received = 0u64;
         let mut buffer = [0u8; 65536];
         loop {
             let mut read = 0;
@@ -70,8 +77,12 @@ pub fn get(url: &str, sink: &mut dyn Write) -> io::Result<()> {
                 return Err(failed());
             }
             if read == 0 {
-                return Ok(());
+                return match announced {
+                    Some(total) if total != received => Err(io::Error::other("yanıt yarım kaldı")),
+                    _ => Ok(()),
+                };
             }
+            received += u64::from(read);
             sink.write_all(&buffer[..read as usize])?;
         }
     }
@@ -79,7 +90,26 @@ pub fn get(url: &str, sink: &mut dyn Write) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, get};
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn half_response_is_an_error() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/a", server.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for (stream, body) in server.incoming().zip(["0123456789", "0123"]) {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n{body}");
+            }
+        });
+        let mut whole = Vec::new();
+        get(&url, &mut whole).unwrap();
+        assert_eq!(whole, b"0123456789");
+        assert!(get(&url, &mut Vec::new()).is_err());
+    }
 
     #[test]
     fn only_github_over_https() {

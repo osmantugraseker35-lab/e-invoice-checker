@@ -53,6 +53,10 @@ test('iptal', async () => {
 test('liste yoksa, eskiyse, sahteyse iptal edilmemiş denmez', async () => {
   for (const list of ['', 'fakeList', 'root']) assert.match(said(await judge('good', { list })), /ulaşılamadı/);
   assert.match(said(await judge('good', { list: 'stale' })), /daha yeni liste alınamadı/);
+  const half = new Trust({ extra: [authority('ornek.crl', true, data.root!)], list: async () => bytes('list').slice(0, bytes('list').length >> 1) });
+  const found = said(await half.judge(certificate(bytes('good')), [], time));
+  assert.match(found, /ulaşılamadı/);
+  assert.doesNotMatch(found, /iptal edilmemiş/);
   assert.match(said(await judge('old', { at: new Date(time.getTime() - 5 * 86_400_000) })), /süresi .* dolmuş/);
 });
 
