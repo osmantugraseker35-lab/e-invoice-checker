@@ -15,6 +15,7 @@ e-Fatura bir XML dosyasıdır, kâğıt hâli içine gömülü bir XSLT şablonu
 - **Hesap.** Miktar × fiyat, iskonto, vergi, tevkifat, satırların toplamı, ödenecek tutar, nottaki yazıyla tutar. GİB'in örneklerinde aynı toplamı ayrı yollardan kuran faturalar var (mal hizmet toplamına iskontosuz tutarı yazmak gibi), bunlar hata sayılmaz.
 - **Kimlik.** VKN, TCKN ve IBAN'ın sağlama haneleri, fatura numarası, ETTN, tarihe göre KDV oranı. Birden çok dosya açılınca yinelenen ETTN ve numaralar.
 - **İmza.** Belgenin özeti, imza değeri, sertifikanın imza anında geçerli olup olmadığı. İmzadan sonra IBAN'ın tek hanesi değişse görünür. İmzanın dışında bırakılmış ya da içine sonradan konmuş öğe varsa söylenir.
+- **İmzalayan.** Sertifikanın Türkiye'deki sağlayıcılardan birinin köküne bağlanıp bağlanmadığı ve Kamu SM'nin iptal listesinde olup olmadığı. Kendi ürettiği sertifikayla imzalayanın faturası "belirsiz", iptal edilmiş mühürle atılan imza "geçersiz" çıkar.
 
 Zip ve GİB zarfı içindekiler de açılır. Çok dosyada liste çıkar; satıcı, alıcı, numara ya da tarihle aranır, faturalar ve kalemleri Excel dosyası olarak iner. 80 MB'lık bir zip'teki 1.000 fatura 3 saniyede listeleniyor.
 
@@ -29,6 +30,7 @@ suret fatura.xml              sorunları yazar
 suret ocak/ subat.zip         klasör ve zip
 suret ocak/ --html cikti/     görünümleri HTML olarak yazar
 suret ocak/ --json
+suret ocak/ --cevrimdisi      iptal listelerini indirmez
 ```
 
 ```
@@ -51,7 +53,7 @@ import { inspect, parse, render, signatures, transform } from 'suret';
 
 const root = parse(await readFile('fatura.xml'));
 inspect(root).findings; // [{ level: 'hata', place: 'IBAN', text: '...' }]
-(await signatures(root)).every(({ valid }) => valid);
+(await signatures(root)).every(({ valid, trusted }) => valid && trusted);
 render(root).html;
 
 transform(xslt, xml).text; // herhangi bir XSLT 1.0 şablonu
@@ -79,6 +81,14 @@ Farklı çıkan şablon çok büyük bir sayının uzunluğunu soruyordu: libxsl
 
 GİB'in yayımladığı imzalı örneklerin çoğunda belge özeti tutmuyor, libxml2 ile hesaplayınca da tutmuyor. O örnekler imzalandıktan sonra elle düzeltilmiş görünüyor.
 
+## Sertifikalar
+
+Kökler [Kamu SM'nin sertifika deposundan](http://depo.kamusm.gov.tr/) alındı, `kokler.py` ile yenilenir. Depoda bütün sağlayıcıların kökleri, Kamu SM'nin alt kökleri var.
+
+Kamu SM'nin deposu tarayıcıdan indirmeye izin vermiyor. İptal listeleri günde iki kez sayfanın yanına kopyalanır, tarayıcı listenin tamamını indirip içinde arar. Hangi sertifikaya bakıldığı kimseye gitmez. Listeyi Kamu SM imzalar, imzası tarayıcıda da denetlenir. Komut satırı listeyi doğrudan Kamu SM'den alır.
+
+Kamu SM'nin yayımladığı 11 listedeki bütün kayıtlar, Python'un cryptography kitaplığıyla okununca çıkanlarla aynı.
+
 ## Güvenlik
 
 Faturanın şablonu ve içindeki betik başkasının kodudur. Karekodu çizen betik çalışsın diye kapatılmaz, ama ayrı bir kökende, ağ bağlantısı kapalı bir çerçevede çalışır: sayfaya, öteki faturalara ve internete erişemez. Sayfanın kendisi de Content-Security-Policy ile yalnızca kendi dosyalarını yükleyebilir.
@@ -91,22 +101,24 @@ Suret satır ve belge düzeyindeki vergileri, tevkifatları, iskontoları ve ek 
 
 İskonto ve ek ücret çarpanı 0,05 ise oran %5 kabul edilir. Birim başına sabit vergi için miktar ile birim tutar çarpılır. Kuruş yuvarlamaları için 0,011 tolerans kullanılır. Matrah eksikse basit işlemlerde net tutar üzerinden tahmin belirtilir. Birleşik vergiler, özel matrah ve tevkifat iadesi ayrıca incelenmelidir. Bu kontrol XML içindeki aritmetik uyumu gösterir. Ürün için hangi oranın kanunen uygulanacağını belirlemez.
 
-## Tarayıcıda sertifika denetimi
+## Listede olmayan sağlayıcı
 
-İmzalı belgeyi açın. **Sertifika denetimi** bölümünde bağımsız olarak doğruladığınız güvenilir kök sertifikayı, gerekirse ara sertifikaları ve zincirin güncel iptal listelerini (SİL / CRL) seçin. DER ve PEM dosyaları kabul edilir. Faturadan gelen sertifikalar yalnızca ara sertifika adayıdır. Kök ve liste seçimi aynı sekmede açtığınız sonraki belgeler için de kullanılır.
+Sertifikayı veren tanınmıyorsa belgenin altında **Sertifika denetimi** bölümü açılır. Burada bağımsız olarak doğruladığınız güvenilir kök sertifikayı, gerekirse ara sertifikaları ve zincirin güncel iptal listelerini (SİL / CRL) seçin. DER ve PEM dosyaları kabul edilir. Faturadan gelen sertifikalar yalnızca ara sertifika adayıdır. Kök ve liste seçimi aynı sekmede açtığınız sonraki belgeler için de kullanılır.
 
 Denetim o anda görüntülediğiniz belge için çalışır. CSV ve Excel raporlarının Bulgular sütununda tamamlanmayan denetimler işaretlenir. OpenSSL zinciri bugünün tarihinde seçilen köke göre doğrular ve imzalı iptal listelerini zincir boyunca denetler. Eksik, bozuk veya süresi dolmuş listelerde durum bilinmiyor olarak gösterilir. Listelerin en son yayımlanan sürüm olup olmadığını sağlayıcıdan kontrol edin. Çevrimiçi OCSP, tarihsel iptal kontrolü, yetkili hizmet sağlayıcı statüsü ve zaman damgası doğrulaması yapılmaz.
 
 ## Sınırlar
 
-- İmza değeri ve sertifika güveni ayrı sonuçlardır. CLI yalnızca imza değerini ve belge bütünlüğünü denetler.
+- Süresi dolan sertifikalar iptal listelerinden çıkarılır. Eski faturalarda iptale bakılamaz, bu ayrıca yazılır.
+- Kamu SM dışındaki sağlayıcıların yeni alt kökleri depoda yok. e-Güven, TÜRKTRUST gibi bir e-imzayla imzalanan belge alt kökü yanında getirmiyorsa "belirsiz" çıkar, iptaline bakılmaz. Mali mühürde bu sorun yok.
+- İmza zamanını imzalayan kendisi yazar. Sertifika imzadan sonra iptal edilmişse belge geçerli sayılır ama söylenir.
 - VKN'nin gerçekten o firmaya ait olduğu, faturanın GİB'e ulaşıp ulaşmadığı bilinemez.
 - GİB'in şema ve schematron kurallarının tamamı değil, yukarıda sayılanlar denetlenir.
 - XSLT 2.0 şablonları çalışmaz. Dış DTD ve `xsl:import` ile ağdan çağrılan dosyalar yüklenmez.
 
 ## English
 
-Opens Turkish e-invoice files (UBL-TR XML) in the browser, renders them with their embedded XSLT, and checks totals, tax numbers, IBAN and the XAdES signature. Several invoices can be exported to Excel. Nothing is uploaded. The XSLT 1.0 engine is written from scratch because Chrome dropped its own.
+Opens Turkish e-invoice files (UBL-TR XML) in the browser, renders them with their embedded XSLT, and checks totals, tax numbers, IBAN and the XAdES signature, including the certificate chain and the revocation lists of the Turkish authorities. Several invoices can be exported to Excel. Nothing is uploaded. The XSLT 1.0 engine is written from scratch because Chrome dropped its own.
 
 ## Geliştirme
 

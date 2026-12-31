@@ -1,21 +1,26 @@
 # /// script
 # dependencies = ["lxml", "signxml", "cryptography"]
 # ///
-"""ornek/ altındaki faturaları üretir. Firmalar uydurma, sertifika o an üretilir, anahtarı saklanmaz.
+"""ornek/ altındaki faturaları üretir. Firmalar uydurma, sertifikalar o an üretilir, anahtarları saklanmaz.
 
 fatura.xml     imzalı, sağlam
+iptal.xml      sertifikası imzadan önce iptal edilmiş
 oynanmis.xml   aynı fatura, imzadan sonra IBAN'ı değiştirilmiş
 hatali.xml     imzasız, hesabı ve kimlikleri yanlış, kendi görünümü yok
+
+Örneklerin sertifikasını uydurma bir sağlayıcı verir: kok.ts onun sertifikası, ornek.crl iptal listesi.
+test/sertifikalar.json, güven denetiminin sınandığı sertifikaları ve listeleri taşır.
 """
 
 import base64
 import datetime
+import json
 import pathlib
 import re
 
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import NameOID
 from lxml import etree
 from signxml import CanonicalizationMethod, DigestAlgorithm, SignatureMethod
@@ -116,17 +121,39 @@ def invoice(number, uuid, day, note, parties, rows, account, view=None):
 """
 
 
-def sign(xml, name, number):
-    key = rsa.generate_private_key(65537, 2048)
-    who = x509.Name([
-        x509.NameAttribute(NameOID.COUNTRY_NAME, "TR"),
-        x509.NameAttribute(NameOID.SERIAL_NUMBER, number),
-        x509.NameAttribute(NameOID.COMMON_NAME, name),
-    ])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    built = x509.CertificateBuilder().subject_name(who).issuer_name(who).public_key(key.public_key())
-    built = built.serial_number(x509.random_serial_number())
-    built = built.not_valid_before(now - datetime.timedelta(days=30)).not_valid_after(now + datetime.timedelta(days=3650))
+NOW = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+days = lambda count: datetime.timedelta(days=count)
+
+
+def subject(name, number=""):
+    parts = [x509.NameAttribute(NameOID.COUNTRY_NAME, "TR"), x509.NameAttribute(NameOID.COMMON_NAME, name)]
+    if number:
+        parts.insert(1, x509.NameAttribute(NameOID.SERIAL_NUMBER, number))
+    return x509.Name(parts)
+
+
+def certify(who, key, issuer=None, above=None, ca=False, start=30, end=3650):
+    """`issuer` sertifikası ve `above` anahtarıyla, yoksa kendi kendine imzalanmış sertifika."""
+    built = x509.CertificateBuilder().subject_name(who).issuer_name(issuer.subject if issuer else who).public_key(key.public_key())
+    built = built.serial_number(x509.random_serial_number()).not_valid_before(NOW - days(start)).not_valid_after(NOW + days(end))
+    built = built.add_extension(x509.BasicConstraints(ca, None), True)
+    built = built.add_extension(x509.KeyUsage(not ca, not ca, False, False, False, ca, ca, False, False), True)
+    built = built.add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+    if issuer:
+        known = issuer.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value
+        built = built.add_extension(x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(known), False)
+    return built.sign(above or key, hashes.SHA384())
+
+
+def revoke(issuer, key, revoked, next_update=3650):
+    built = x509.CertificateRevocationListBuilder().issuer_name(issuer.subject).last_update(NOW - days(0 if next_update > 0 else 20)).next_update(NOW + days(next_update))
+    for one, ago, reason in revoked:
+        entry = x509.RevokedCertificateBuilder().serial_number(one.serial_number).revocation_date(NOW - days(ago)).add_extension(x509.CRLReason(reason), False)
+        built = built.add_revoked_certificate(entry.build())
+    return built.sign(key, hashes.SHA384()).public_bytes(serialization.Encoding.DER)
+
+
+def sign(xml, key, certificate):
     root = etree.fromstring(xml.encode())
     content = next(root.iter("{*}ExtensionContent"))
     etree.SubElement(content, "{http://www.w3.org/2000/09/xmldsig#}Signature", Id="placeholder", nsmap={"ds": "http://www.w3.org/2000/09/xmldsig#"})
@@ -136,7 +163,7 @@ def sign(xml, name, number):
         c14n_algorithm=CanonicalizationMethod.CANONICAL_XML_1_0,
         claimed_roles=["Supplier"],
     )
-    signed = signer.sign(root, key=key, cert=[built.sign(key, hashes.SHA256())])
+    signed = signer.sign(root, key=key, cert=[certificate])
     return etree.tostring(signed.getroottree(), encoding="UTF-8", xml_declaration=True).decode()
 
 
@@ -153,8 +180,35 @@ def main():
         [("Tam buğday unu, 25 kg çuval", 8, "C62", 640, 1, 5), ("Kuru maya, 500 g", 12, "PA", 92.5, 10), ("Hamur yoğurma kazanı, 20 litre", 1, "C62", 2030, 20)],
         IBAN, view,
     )
-    signed = sign(sound, "ÖRNEK DEĞİRMEN GIDA SAN. VE TİC. LTD. ŞTİ.", "1234567890")
+    top, key, other = ec.generate_private_key(ec.SECP384R1()), rsa.generate_private_key(65537, 2048), ec.generate_private_key(ec.SECP384R1())
+    root = certify(subject("Örnek Sertifika Sağlayıcısı"), top, ca=True)
+    who = subject("ÖRNEK DEĞİRMEN GIDA SAN. VE TİC. LTD. ŞTİ.", "1234567890")
+    good, gone = (certify(who, key, root, top) for _ in range(2))
+    signed = sign(sound, key, good)
     save("fatura.xml", signed)
+    save("iptal.xml", sign(sound.replace("ORN2026000000001", "ORN2026000000003").replace("5b0c7d1e", "7c21e0f4"), key, gone))
+    crl = revoke(root, top, [(gone, 10, x509.ReasonFlags.key_compromise)])
+    (HERE / "ornek.crl").write_bytes(crl)
+    text = lambda one: base64.b64encode(one if isinstance(one, bytes) else one.public_bytes(serialization.Encoding.DER)).decode()
+    save("kok.ts", f"/** Örnek faturaların uydurma sağlayıcısı, uret.py yazar. */\nexport const SAMPLE = '{text(root)}';\n")
+    middle = certify(subject("Ara Sağlayıcı"), other, root, top, ca=True)
+    fixtures = {
+        "time": NOW.isoformat(),
+        "root": root,
+        "good": good,
+        "gone": gone,
+        "own": certify(who, key),
+        "forged": certify(who, key, root, other),
+        "middle": middle,
+        "below": certify(who, key, middle, other),
+        "posing": certify(subject("BAŞKA A.Ş.", "1111111114"), other, good, key),
+        "old": certify(who, key, root, top, start=60, end=-1),
+        "list": crl,
+        "later": revoke(root, top, [(good, -3, x509.ReasonFlags.superseded)]),
+        "stale": revoke(root, top, [], next_update=-10),
+        "fakeList": revoke(root, other, []),
+    }
+    (HERE.parent / "test/sertifikalar.json").write_text(json.dumps({name: one if isinstance(one, str) else text(one) for name, one in fixtures.items()}, indent=2) + "\n", "utf8", newline="\n")
     save("oynanmis.xml", signed.replace(IBAN, OTHER))
     wrong = invoice(
         "ORN2026000000002", "e1f7a2b8-6c3d-4e59-8a70-b94d15c6f283", "2026-12-29", "Örnek belgedir, mali değeri yoktur.",

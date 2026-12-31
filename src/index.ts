@@ -1,9 +1,10 @@
 export { type Failed, type Opened, type Page, type Verdict, open, render, repeats, signedByOther, verdict } from './belge.ts';
 export { Node } from './dugum.ts';
 export { type Attachment, type Finding, type Invoice, type Item, type Level, type Party, amounts, attachments, inspect, items, unwrap, validIban, validTckn, validVkn } from './fatura.ts';
+export { type Authority, type Judgement, type Options as TrustOptions, Trust, authorities, authority } from './guven.ts';
 export { type Signature, signatures } from './imza.ts';
 export { type Canonical, canonical } from './kanonik.ts';
-export type { Certificate } from './sertifika.ts';
+export { type Certificate, certificate } from './sertifika.ts';
 export { XmlError, parse } from './xml.ts';
 export { XPathError, select } from './xpath.ts';
 export { type Options, type Result, Stylesheet, XsltError, transform } from './xslt.ts';

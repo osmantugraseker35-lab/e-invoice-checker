@@ -4,12 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  # İptal listeleri sayfayla birlikte yayımlanır, günde iki kez tazelenir.
+  schedule:
+    - cron: '23 3,13 * * *'
 
 permissions:
   contents: read
 
 jobs:
   test:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +33,7 @@ jobs:
 
   # Tohumlar her çalıştırmada başkadır, bulunan fark tohumuyla yazılır.
   karsilastir:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -43,10 +48,12 @@ jobs:
       - run: uv run karsilastir/${{ matrix.is }} ${{ github.run_number }}0000
 
   yayin:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     needs: [test, karsilastir]
     runs-on: ubuntu-latest
     permissions:
+      contents: read
+      actions: write
       pages: write
       id-token: write
     concurrency:
@@ -63,8 +70,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run sayfa
+      - run: node iptal.ts
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist-sayfa
       - id: pages
         uses: actions/deploy-pages@v5
+      # GitHub, 60 gün değişiklik görmeyen depoda zamanlanmış işi durdurur.
+      - if: github.event_name == 'schedule'
+        run: gh workflow enable test.yml -R ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}

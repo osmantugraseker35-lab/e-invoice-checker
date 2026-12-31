@@ -309,7 +309,8 @@ main:not([hidden]) {
   color: var(--kirmizi);
 }
 
-#kase[data-sonuc='imzasız'] {
+#kase[data-sonuc='imzasız'],
+#kase[data-sonuc='belirsiz'] {
   border-style: dashed;
   outline: 0;
   color: var(--soluk);

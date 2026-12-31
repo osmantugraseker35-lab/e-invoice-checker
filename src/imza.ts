@@ -1,6 +1,7 @@
 import type { Node } from './dugum.ts';
 import { type Canonical, canonical } from './kanonik.ts';
-import { type Certificate, certificate } from './sertifika.ts';
+import { Trust } from './guven.ts';
+import { type Certificate, certificate, same } from './sertifika.ts';
 import { compile, core, read, toBoolean } from './xpath.ts';
 
 export const DS = 'http://www.w3.org/2000/09/xmldsig#';
@@ -28,6 +29,8 @@ export interface Signature {
   node: Node;
   /** İmza değeri ve bütün özetler tutuyor, belgenin dışarıda kalan yeri yok. */
   valid: boolean;
+  /** Sertifikayı bilinen bir sağlayıcı vermiş. */
+  trusted: boolean;
   problems: string[];
   notes: string[];
   certificate: Certificate | undefined;
@@ -51,7 +54,6 @@ function within(node: Node, top: Node): boolean {
 
 const base64 = (text: string) => Uint8Array.from(atob(text.replace(/\s+/g, '')), (letter) => letter.charCodeAt(0));
 const bytes = (text: string) => new TextEncoder().encode(text);
-const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, at) => byte === b[at]);
 
 async function digest(method: Node | undefined, data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const algorithm = method?.attribute('Algorithm') ?? '';
@@ -137,12 +139,12 @@ async function signed(algorithm: string, holder: Certificate | Node, value: Uint
   return crypto.subtle.verify(pss ? { name, saltLength: hash === 'SHA-1' ? 20 : Number(hash.slice(4)) / 8 } : name, key, value, data);
 }
 
-async function check(node: Node, root: Node): Promise<Signature> {
+async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
   const problems: string[] = [];
   const notes: string[] = [];
   const info = child(node, 'SignedInfo');
   const algorithm = child(info, 'SignatureMethod')?.attribute('Algorithm') ?? '';
-  const out: Signature = { node, valid: false, problems, notes, certificate: undefined, time: undefined, algorithm };
+  const out: Signature = { node, valid: false, trusted: false, problems, notes, certificate: undefined, time: undefined, algorithm };
   /** Hatayı imzanın sorunu olarak yazar, kalan denetimler sürer. */
   const attempt = async (what: string, work: () => Promise<void>) => {
     try {
@@ -232,17 +234,22 @@ async function check(node: Node, root: Node): Promise<Signature> {
   }
   if (holder) {
     if (out.time && (out.time < holder.from || out.time > holder.to)) problems.push('imza atıldığında sertifika geçerli değilmiş');
-    if (holder.own) notes.push('sertifika kendi kendini imzalamış');
+    await attempt('sertifikayı veren', async () => {
+      const judged = await trust.judge(holder, holders.filter((other) => 'key' in other), out.time);
+      out.trusted = judged.trusted;
+      problems.push(...judged.problems);
+      notes.push(...judged.notes);
+    });
   }
   if (!out.time) notes.push('imza zamanı yazılmamış');
   out.valid = problems.length === 0;
   return out;
 }
 
-/** Belgedeki bütün imzalar. Sertifikayı verenin güvenilirliğine ve iptal listelerine bakılmaz. */
-export async function signatures(root: Node): Promise<Signature[]> {
+/** Belgedeki bütün imzalar. İptal listelerine bakılması için `trust` onları getirebilmeli. */
+export async function signatures(root: Node, trust = new Trust()): Promise<Signature[]> {
   const found = [...elements(root)].filter(({ local, uri }) => local === 'Signature' && uri === DS);
   const out: Signature[] = [];
-  for (const node of found) out.push(await check(node, root));
+  for (const node of found) out.push(await check(node, root, trust));
   return out;
 }

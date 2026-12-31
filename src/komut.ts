@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Failed, type Opened, open, reason, render, repeats, signedByOther, verdict } from './belge.ts';
+import { Trust } from './guven.ts';
 
 const HELP = `suret <dosya ya da klasör>...
 
@@ -11,10 +13,26 @@ Zip ve zarf içindekiler de açılır.
 
   --html <klasör>   belgelerin görünümünü bu klasöre HTML olarak yazar
   --json            sonucu JSON olarak yazar
+  --cevrimdisi      iptal listelerini Kamu SM'den indirmez
   --yardim          bunu yazar
 
 Çıkış kodu: sorun yoksa 0, hata bulunduysa ya da imza geçersizse 1, açılamayan dosya varsa 2.
 `;
+
+const HALF_DAY = 43_200_000;
+
+/** Kamu SM'nin iptal listesi. Büyük olduğu için yarım gün saklanır, imzasına her okunuşta bakılır. */
+async function list(path: string): Promise<Uint8Array<ArrayBuffer>> {
+  const folder = join(tmpdir(), 'suret-iptal');
+  const file = join(folder, basename(path));
+  if (Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) < HALF_DAY) return new Uint8Array(readFileSync(file));
+  const answer = await fetch(`http://depo.kamusm.gov.tr/${path}`, { signal: AbortSignal.timeout(15_000) });
+  if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
+  const bytes = new Uint8Array(await answer.arrayBuffer());
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(file, bytes);
+  return bytes;
+}
 
 function* files(path: string, given = true): Generator<string> {
   if (!statSync(path).isDirectory()) {
@@ -27,16 +45,17 @@ function* files(path: string, given = true): Generator<string> {
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { html: { type: 'string' }, json: { type: 'boolean' }, yardim: { type: 'boolean', short: 'h' } },
+    options: { html: { type: 'string' }, json: { type: 'boolean' }, cevrimdisi: { type: 'boolean' }, yardim: { type: 'boolean', short: 'h' } },
   });
   if (values.yardim || !positionals.length) {
     console.log(HELP);
     return values.yardim ? 0 : 2;
   }
+  const trust = new Trust(values.cevrimdisi ? {} : { list });
   const good: Opened[] = [];
   const bad: Failed[] = [];
   for (const path of positionals.flatMap((given) => [...files(given)])) {
-    for await (const found of open(path, new Uint8Array(readFileSync(path)))) 'error' in found ? bad.push(found) : good.push(found);
+    for await (const found of open(path, new Uint8Array(readFileSync(path)), trust)) 'error' in found ? bad.push(found) : good.push(found);
   }
   const again = repeats(good);
   const report = good.map((opened) => {
@@ -48,8 +67,9 @@ async function main(): Promise<number> {
       ...invoice,
       findings: repeated ? [...invoice.findings, repeated] : invoice.findings,
       signature: verdict(opened),
-      signatures: signatures.map(({ valid, problems, notes, certificate, time, algorithm }) => ({
+      signatures: signatures.map(({ valid, trusted, problems, notes, certificate, time, algorithm }) => ({
         valid,
+        trusted,
         problems,
         notes: other ? [...notes, other] : notes,
         holder: certificate?.subject,

@@ -16,7 +16,7 @@ const money = new Intl.NumberFormat('tr', { minimumFractionDigits: 2, maximumFra
 const moment = new Intl.DateTimeFormat('tr', { dateStyle: 'long', timeStyle: 'short' });
 const day = (date: string) => date.slice(0, 10).split('-').reverse().join('.');
 
-const STAMP = { geçerli: 'İMZA TUTUYOR', geçersiz: 'İMZA GEÇERSİZ', imzasız: 'İMZASIZ' };
+const STAMP = { geçerli: 'İMZA GEÇERLİ', belirsiz: 'İMZALAYAN BELİRSİZ', geçersiz: 'İMZA GEÇERSİZ', imzasız: 'İMZASIZ' };
 
 const helper = new Helper();
 let rows: Row[] = [];
@@ -43,8 +43,8 @@ function save(name: string, data: BlobPart, type: string): void {
 
 let reviews = new WeakMap<Row, Finding[]>();
 const reportFindings = (row: Row): Finding[] => {
-  const extra = reviews.get(row) ?? (row.signatures.length ? [
-    {level: 'uyarı' as const, place: 'Sertifika', text: 'Güven zinciri ve iptal denetimi tamamlanmadı.'},
+  const extra = reviews.get(row) ?? (verdict(row) === 'belirsiz' ? [
+    {level: 'uyarı' as const, place: 'Sertifika', text: 'Sertifikayı veren tanınmıyor, kimin imzaladığı kanıtlanamadı.'},
   ] : []);
   return [...findings(row), ...extra];
 };
@@ -73,7 +73,7 @@ function show(row: Row): void {
   const about = find('imza');
   about.replaceChildren();
   if (result === 'imzasız') about.append(make('p', 'Belgede elektronik imza yok. Değiştirilip değiştirilmediği anlaşılamaz.'));
-  if (result === 'geçerli') about.append(make('p', 'İmza belgeyle tutuyor, imzalandıktan sonra hiçbir yeri değişmemiş.'));
+  if (result === 'geçerli' || result === 'belirsiz') about.append(make('p', 'İmza belgeyle tutuyor, imzalandıktan sonra hiçbir yeri değişmemiş.'));
   for (const { problems, notes, certificate, time } of signatures) {
     for (const problem of problems) about.append(make('p', `${problem[0]?.toLocaleUpperCase('tr')}${problem.slice(1)}.`, 'hata'));
     if (certificate) {
@@ -186,7 +186,7 @@ function fill(): void {
         make('td', invoice.supplier.name),
         make('td', day(invoice.date)),
         make('td', invoice.payable === undefined ? '' : `${money.format(invoice.payable)} ${invoice.currency}`, 'sayi'),
-        make('td', signed === 'geçerli' ? 'tutuyor' : signed, signed === 'geçersiz' ? 'hata' : ''),
+        make('td', signed, signed === 'geçersiz' ? 'hata' : ''),
         make('td', revoked ? 'Sertifika iptali' : summary(row), revoked || findings(row).some(({ level }) => level === 'hata') ? 'hata' : ''),
       );
       line.toggleAttribute('aria-current', row === shown);
@@ -233,7 +233,7 @@ async function load(sources: Source[], sample = ''): Promise<void> {
     show(rows[0]!);
   };
   report(['Açılıyor'], false);
-  helper.ask({ files }, (answer) => {
+  helper.ask({ files, sample: sample !== '' }, (answer) => {
     if (!answer) {
       failed.push(next.length ? `${next.at(-1)?.name} dosyasından sonrası çok uzun sürdü, bırakıldı` : 'Dosya çok uzun sürdü, bırakıldı');
       finish();
@@ -280,7 +280,7 @@ find('csv').addEventListener('click', () => {
     const { supplier, customer } = invoice;
     return [name, invoice.kind, invoice.id, invoice.uuid, day(invoice.date), supplier.name, supplier.id, customer.name, customer.id, invoice.payable === undefined ? '' : String(invoice.payable).replace('.', ','), invoice.currency, verdict(row), reportFindings(row).map(({ level, place, text }) => `${level}: ${place}, ${text}`).join('; ')];
   });
-  const heads = ['Dosya', 'Tür', 'No', 'ETTN', 'Tarih', 'Satıcı', 'Satıcı VKN', 'Alıcı', 'Alıcı VKN', 'Ödenecek', 'Para birimi', 'İmza değeri', 'Bulgular'];
+  const heads = ['Dosya', 'Tür', 'No', 'ETTN', 'Tarih', 'Satıcı', 'Satıcı VKN', 'Alıcı', 'Alıcı VKN', 'Ödenecek', 'Para birimi', 'İmza', 'Bulgular'];
   save('faturalar.csv', `\ufeff${[heads, ...lines].map((line) => line.map(cell).join(';')).join('\r\n')}`, 'text/csv');
 });
 
@@ -310,7 +310,8 @@ async function review(row: Row): Promise<void> {
   const id = ++generation;
   cancelReview?.();
   const panel = find('guven');
-  panel.hidden = !row.signatures.length;
+  // Sağlayıcı tanınıyorsa zincire ve iptale belge açılırken bakıldı.
+  panel.hidden = verdict(row) !== 'belirsiz' || row.signatures.every(({ certificate }) => !certificate || certificate.own);
   const output = find('guven-sonuc');
   output.replaceChildren();
   if (panel.hidden) return;
@@ -321,7 +322,7 @@ async function review(row: Row): Promise<void> {
   const selected = (name: string) => Array.from(find<HTMLInputElement>(name).files ?? []);
   const roots = selected('kok'), chain = selected('ara-sertifika'), lists = selected('sil');
   if (!roots.length) {
-    output.textContent = 'Güven zinciri ve iptal durumu bilinmiyor. Denetlemek için güvenilir kökü ve güncel listeleri seçin.';
+    output.textContent = 'Bu sağlayıcı listemizde yok. Kök sertifikasını ve iptal listesini sağlayıcının kendi sitesinden alıp seçerseniz burada denetlenir.';
     return;
   }
   const all = [...roots,...chain,...lists];

@@ -3,25 +3,30 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { open, render, signedByOther, verdict } from '../src/belge.ts';
 import { attachments } from '../src/fatura.ts';
+import { SAMPLE } from '../ornek/kok.ts';
+import { Trust, authority } from '../src/guven.ts';
 import { signatures } from '../src/imza.ts';
 import { parse } from '../src/xml.ts';
 
+const crl = async () => new Uint8Array(readFileSync(new URL('../ornek/ornek.crl', import.meta.url)));
+const trust = new Trust({ list: crl, extra: [authority('ornek.crl', true, SAMPLE)] });
 const SOUND = readFileSync(new URL('../ornek/fatura.xml', import.meta.url), 'utf8');
 
 async function problems(change: (xml: string) => string): Promise<string> {
   const xml = change(SOUND);
   assert.notEqual(xml, SOUND, 'belge değişmedi, sınama bir şey sınamıyor');
-  const [signature] = await signatures(parse(xml));
+  const [signature] = await signatures(parse(xml), trust);
   assert.ok(signature);
   assert.equal(signature.valid, signature.problems.length === 0);
   return signature.problems.join('; ');
 }
 
 test('sağlam imza', async () => {
-  const [signature, ...rest] = await signatures(parse(SOUND));
+  const [signature, ...rest] = await signatures(parse(SOUND), trust);
   assert.equal(rest.length, 0);
   assert.deepEqual(signature?.problems, []);
   assert.equal(signature?.valid, true);
+  assert.equal(signature?.trusted, true);
   assert.equal(signature?.certificate?.subject.number, '1234567890');
   assert.match(signature?.certificate?.subject.name ?? '', /^ÖRNEK DEĞİRMEN/);
   assert.ok(signature?.time instanceof Date);
@@ -69,6 +74,17 @@ test('XPath dönüşümüyle dışarıda bırakılan öğe söylenir', async () 
   assert.match(await problems((xml) => xml.replace('<ds:Transforms>', `<ds:Transforms>${filter}`)), /belge imzalandıktan sonra değişmiş/);
 });
 
+test('bilinmeyen sağlayıcı belgeyi geçerli yapmaz, iptal edilmiş sertifika geçersiz yapar', async () => {
+  const file = (name: string) => new Uint8Array(readFileSync(new URL(`../ornek/${name}.xml`, import.meta.url)));
+  const [stranger] = await Array.fromAsync(open('a.xml', file('fatura')));
+  assert.ok(stranger && !('error' in stranger));
+  assert.equal(verdict(stranger), 'belirsiz');
+  const [gone] = await Array.fromAsync(open('a.xml', file('iptal'), trust));
+  assert.ok(gone && !('error' in gone));
+  assert.equal(verdict(gone), 'geçersiz');
+  assert.match(gone.signatures[0]?.problems.join() ?? '', /^sertifika imzadan önce .* günü iptal edilmiş, anahtarı çalınmış$/);
+});
+
 test('imzasız belge, başkasının imzası, zarf', async () => {
   const bytes = (text: string) => new TextEncoder().encode(text);
   const unsigned = SOUND.replace(/<ds:Signature[\s\S]*<\/ds:Signature>/, '');
@@ -78,7 +94,7 @@ test('imzasız belge, başkasının imzası, zarf', async () => {
 
   const bare = SOUND.replace(/<\?xml[^>]*\?>/, '');
   const envelope = `<sh:StandardBusinessDocument xmlns:sh="urn:sh" xmlns="urn:baska" xmlns:z="urn:z"><sh:Header/><Elements><ElementList>${bare}</ElementList></Elements></sh:StandardBusinessDocument>`;
-  const [inside] = await Array.fromAsync(open('zarf.xml', bytes(envelope)));
+  const [inside] = await Array.fromAsync(open('zarf.xml', bytes(envelope), trust));
   assert.ok(inside && !('error' in inside));
   assert.equal(verdict(inside), 'geçerli');
   assert.equal(signedByOther(inside), undefined);

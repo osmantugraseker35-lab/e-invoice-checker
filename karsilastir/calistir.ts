@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Node } from '../src/dugum.ts';
+import { Trust } from '../src/guven.ts';
 import { signatures } from '../src/imza.ts';
 import { canonical } from '../src/kanonik.ts';
 import { parse } from '../src/xml.ts';
@@ -40,7 +41,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     if (job.imza) {
-      const found = await signatures(parse(Buffer.from(job.imza, 'base64')));
+      const found = await signatures(parse(Buffer.from(job.imza, 'base64')), new Trust());
       console.log(JSON.stringify(found.map(({ valid, problems }) => ({ valid, problems }))));
       continue;
     }

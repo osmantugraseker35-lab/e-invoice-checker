@@ -1,10 +1,11 @@
-import { type Attachment, type Opened, type Page, amounts, attachments, items, open, parse, render, unwrap, verdict } from '../src/index.ts';
+import { SAMPLE } from '../ornek/kok.ts';
+import { type Attachment, type Opened, type Page, Trust, amounts, attachments, authority, items, open, parse, render, unwrap, verdict } from '../src/index.ts';
 import { type Cell, workbook } from './excel.ts';
 
 /** Belgenin ağacı işçide kalmaz, XML'i saklanıp görünümü istenince yeniden okunur. Binlerce fatura belleğe böyle sığar. */
 export type Row = Pick<Opened, 'name' | 'source' | 'part' | 'invoice'> & { signatures: Omit<Opened['signatures'][number], 'node'>[] };
 
-export type Question = { files: { name: string; bytes: Uint8Array<ArrayBuffer> }[] } | { source: Uint8Array<ArrayBuffer>; part: number; own: boolean }
+export type Question = { files: { name: string; bytes: Uint8Array<ArrayBuffer> }[]; sample: boolean } | { source: Uint8Array<ArrayBuffer>; part: number; own: boolean }
   /** `found`, belgenin bulguları, düz yazı. */
   | { excel: { row: Row; found: string }[] };
 
@@ -35,7 +36,7 @@ function excel(rows: { row: Row; found: string }[]): Uint8Array<ArrayBuffer> {
   return workbook([
     {
       name: 'Faturalar',
-      heads: [['Tarih', 11], ['No', 19], ['Tür', 12], ['Tip', 12], ['Satıcı', 34], ['Satıcı VKN', 13], ['Alıcı', 34], ['Alıcı VKN', 13], ['Vergisiz tutar', 14], ['KDV', 12], ['Diğer vergiler', 13], ['Vergiler dahil', 14], ['Ödenecek', 14], ['Para birimi', 11], ['İmza değeri', 15], ['Bulgular', 50], ['ETTN', 38], ['Dosya', 30]],
+      heads: [['Tarih', 11], ['No', 19], ['Tür', 12], ['Tip', 12], ['Satıcı', 34], ['Satıcı VKN', 13], ['Alıcı', 34], ['Alıcı VKN', 13], ['Vergisiz tutar', 14], ['KDV', 12], ['Diğer vergiler', 13], ['Vergiler dahil', 14], ['Ödenecek', 14], ['Para birimi', 11], ['İmza', 10], ['Bulgular', 50], ['ETTN', 38], ['Dosya', 30]],
       rows: invoices,
     },
     {
@@ -44,6 +45,11 @@ function excel(rows: { row: Row; found: string }[]): Uint8Array<ArrayBuffer> {
       rows: lines,
     },
   ]);
+}
+
+async function list(path: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const answer = await fetch(`iptal/${path}`, { signal: AbortSignal.timeout(8000) });
+  return answer.ok ? new Uint8Array(await answer.arrayBuffer()) : undefined;
 }
 
 addEventListener('message', async ({ data }: MessageEvent<Question>) => {
@@ -55,8 +61,10 @@ addEventListener('message', async ({ data }: MessageEvent<Question>) => {
   }
   let batch: Extract<Answer, { rows: Row[] }> = { rows: [], failed: [], done: false };
   let sent = performance.now();
+  // Uydurma sağlayıcıya yalnızca sayfadaki örnekler açılırken güvenilir.
+  const trust = new Trust({ list, extra: data.sample ? [authority('ornek.crl', true, SAMPLE)] : [] });
   for (const { name, bytes } of data.files) {
-    for await (const found of open(name, bytes)) {
+    for await (const found of open(name, bytes, trust)) {
       if ('error' in found) batch.failed.push(found);
       else {
         const { source, part, invoice, signatures } = found;

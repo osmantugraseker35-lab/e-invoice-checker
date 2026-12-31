@@ -1,6 +1,7 @@
 import type { Node } from './dugum.ts';
 import { type Attachment, type Finding, type Invoice, attachments, inspect, unwrap } from './fatura.ts';
 import { VIEW } from './gorunum.ts';
+import { Trust } from './guven.ts';
 import { type Signature, signatures } from './imza.ts';
 import { parse } from './xml.ts';
 import { Stylesheet, XSL } from './xslt.ts';
@@ -36,7 +37,7 @@ export const reason = (error: unknown): string => (error instanceof Error ? erro
 export const looksLikeStylesheet = ({ name, mime, bytes }: Attachment) => /\.xslt?$/i.test(name) || (/xml/i.test(mime) && new TextDecoder().decode(bytes.subarray(0, 4096)).includes(XSL));
 
 /** Dosyadaki belgeler. Zip ve zarf içinde birden çok belge olabilir, biri bozuksa ötekiler yine açılır. */
-export async function* open(name: string, source: Uint8Array<ArrayBuffer>, depth = 0): AsyncGenerator<Opened | Failed> {
+export async function* open(name: string, source: Uint8Array<ArrayBuffer>, trust = new Trust(), depth = 0): AsyncGenerator<Opened | Failed> {
   try {
     if (isZip(source)) {
       if (depth > 2) throw new Error('arşiv içinde arşiv fazla derin');
@@ -45,14 +46,14 @@ export async function* open(name: string, source: Uint8Array<ArrayBuffer>, depth
         empty = false;
         const inner = `${name}/${entry.name}`;
         if (entry.bytes instanceof Error) yield { name: inner, error: entry.bytes.message };
-        else yield* open(inner, entry.bytes, depth + 1);
+        else yield* open(inner, entry.bytes, trust, depth + 1);
       }
       if (empty) throw new Error('arşivde XML yok');
       return;
     }
     const roots = unwrap(parse(source));
     if (!roots.length) throw new Error('zarfın içinde belge yok');
-    for (const [part, root] of roots.entries()) yield { name, source, part, root, invoice: inspect(root), signatures: await signatures(root) };
+    for (const [part, root] of roots.entries()) yield { name, source, part, root, invoice: inspect(root), signatures: await signatures(root, trust) };
   } catch (error) {
     yield { name, error: reason(error) };
   }
@@ -74,9 +75,14 @@ export function render(root: Node, template = true): Page {
   }
 }
 
-export type Verdict = 'geçerli' | 'geçersiz' | 'imzasız';
+/** `belirsiz`: imza belgeyle tutuyor ama imzalayanın kimliğine kefil olan bilinen bir sağlayıcı yok. */
+export type Verdict = 'geçerli' | 'belirsiz' | 'geçersiz' | 'imzasız';
 
-export const verdict = ({ signatures }: { signatures: Pick<Signature, 'valid'>[] }): Verdict => (!signatures.length ? 'imzasız' : signatures.every(({ valid }) => valid) ? 'geçerli' : 'geçersiz');
+export function verdict({ signatures }: { signatures: Pick<Signature, 'valid' | 'trusted'>[] }): Verdict {
+  if (!signatures.length) return 'imzasız';
+  if (!signatures.every(({ valid }) => valid)) return 'geçersiz';
+  return signatures.every(({ trusted }) => trusted) ? 'geçerli' : 'belirsiz';
+}
 
 /** İmzalayanın satıcı olup olmadığı. Özel entegratör kendi mührüyle imzalar, bu yüzden hata değildir. */
 export function signedByOther({ invoice, signatures }: Pick<Opened, 'invoice'> & { signatures: Pick<Signature, 'certificate'>[] }): string | undefined {
