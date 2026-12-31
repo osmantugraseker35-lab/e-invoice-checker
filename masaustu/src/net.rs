@@ -19,7 +19,7 @@ pub fn wide(text: &str) -> Vec<u16> {
 /// Yalnızca HTTPS; yönlendirmenin vardığı yer de GitHub'a ait olmalıdır.
 pub fn allowed(url: &str) -> bool {
     // Deneme derlemesinde yerel sunucuya izin verilir.
-    if cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:") {
+    if cfg!(any(debug_assertions, test)) && url.starts_with("http://127.0.0.1:") {
         return true;
     }
     let Some(rest) = url.strip_prefix("https://") else { return false };
@@ -53,6 +53,13 @@ pub fn get(url: &str, sink: &mut dyn Write) -> io::Result<()> {
         if HttpQueryInfoW(request.0, query, (&raw mut status).cast(), &mut length, null_mut()) == 0 || status != 200 {
             return Err(io::Error::other(format!("sunucu {status} döndü")));
         }
+        // Bağlantı yarıda kesilince WinINet hata vermez; bildirilen boyut tutmayan yanıt kabul edilmez.
+        let mut expected: u64 = 0;
+        let mut length: u32 = 8;
+        let query = HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER64;
+        if HttpQueryInfoW(request.0, query, (&raw mut expected).cast(), &mut length, null_mut()) == 0 {
+            return Err(io::Error::other("sunucu dosya boyutunu bildirmedi"));
+        }
         let mut last = [0u16; 4096];
         let mut bytes = size_of_val(&last) as u32;
         if InternetQueryOptionW(request.0, INTERNET_OPTION_URL, last.as_mut_ptr().cast(), &mut bytes) == 0 {
@@ -63,26 +70,17 @@ pub fn get(url: &str, sink: &mut dyn Write) -> io::Result<()> {
             return Err(io::Error::other("izin verilmeyen bir adrese yönlendirildi"));
         }
 
-        // Bağlantı yarıda kesilince okuma hata vermeden biter, gelen boy bildirilenle karşılaştırılır.
-        let mut total = 0u64;
-        let mut length: u32 = 8;
-        let query = HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER64;
-        let announced = (HttpQueryInfoW(request.0, query, (&raw mut total).cast(), &mut length, null_mut()) != 0).then_some(total);
-
-        let mut received = 0u64;
         let mut buffer = [0u8; 65536];
+        let mut total = 0;
         loop {
             let mut read = 0;
             if InternetReadFile(request.0, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut read) == 0 {
                 return Err(failed());
             }
             if read == 0 {
-                return match announced {
-                    Some(total) if total != received => Err(io::Error::other("yanıt yarım kaldı")),
-                    _ => Ok(()),
-                };
+                return if total == expected { Ok(()) } else { Err(io::Error::other("indirme yarıda kaldı")) };
             }
-            received += u64::from(read);
+            total += u64::from(read);
             sink.write_all(&buffer[..read as usize])?;
         }
     }
@@ -90,25 +88,28 @@ pub fn get(url: &str, sink: &mut dyn Write) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
     use super::{allowed, get};
 
-    #[cfg(debug_assertions)]
-    #[test]
-    fn half_response_is_an_error() {
-        use std::io::{Read, Write};
-        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://127.0.0.1:{}/a", server.local_addr().unwrap().port());
+    fn served(response: &'static str) -> std::io::Result<Vec<u8>> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/", listener.local_addr().unwrap().port());
         std::thread::spawn(move || {
-            for (stream, body) in server.incoming().zip(["0123456789", "0123"]) {
-                let mut stream = stream.unwrap();
-                let _ = stream.read(&mut [0; 4096]);
-                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n{body}");
-            }
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let _ = stream.write_all(response.as_bytes());
         });
-        let mut whole = Vec::new();
-        get(&url, &mut whole).unwrap();
-        assert_eq!(whole, b"0123456789");
-        assert!(get(&url, &mut Vec::new()).is_err());
+        let mut body = Vec::new();
+        get(&url, &mut body).map(|()| body)
+    }
+
+    #[test]
+    fn short_answer_is_an_error() {
+        assert_eq!(served("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nabcd").unwrap(), b"abcd");
+        assert!(served("HTTP/1.1 200 OK\r\nContent-Length: 40\r\nConnection: close\r\n\r\nabcd").is_err());
+        assert!(served("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n").is_err());
     }
 
     #[test]
