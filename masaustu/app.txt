@@ -1,0 +1,3 @@
+suret
+../dist-sayfa
+iptal/ https://osmantugraseker35-lab.github.io/suret/iptal/
