@@ -35,5 +35,5 @@ for (const [source, wanted] of [
 }
 
 test('bozuk ifade yakalanır', () => {
-  for (const source of ['', '1 +', '//', 'a[', 'f(', '"a', 'x:a', '$', 'a b', '@@a']) assert.throws(() => value(source), undefined, source);
+  for (const source of ['', '1 +', '//', 'a[', 'f(', '"a', 'x:a', '$', 'a b', '@@a']) assert.throws(() => value(source), Error, source);
 });

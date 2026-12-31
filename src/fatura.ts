@@ -1,0 +1,338 @@
+import { Node } from './dugum.ts';
+import { amountInWords } from './yazi.ts';
+
+export type Level = 'hata' | 'uyarı' | 'bilgi';
+
+export interface Finding {
+  level: Level;
+  /** Neresi: "3. satır", "KDV %20", "Toplamlar". */
+  place: string;
+  text: string;
+}
+
+export interface Party {
+  name: string;
+  /** VKN ya da TCKN. */
+  id: string;
+  scheme: string;
+}
+
+export interface Invoice {
+  kind: string;
+  id: string;
+  uuid: string;
+  date: string;
+  profile: string;
+  type: string;
+  currency: string;
+  supplier: Party;
+  customer: Party;
+  payable: number | undefined;
+  lines: number;
+  findings: Finding[];
+}
+
+const KINDS: Record<string, string> = {
+  Invoice: 'Fatura',
+  CreditNote: 'Müstahsil makbuzu',
+  DespatchAdvice: 'İrsaliye',
+  ReceiptAdvice: 'İrsaliye yanıtı',
+  ApplicationResponse: 'Uygulama yanıtı',
+};
+
+/** Yolun gösterdiği ilk öğe. Ad alanı ön eki belgeden belgeye değiştiği için yalnızca yerel ada bakılır. */
+const at = (node: Node | undefined, path: string): Node | undefined => path.split('/').reduce<Node | undefined>((from, name) => from?.children.find(({ local }) => local === name), node);
+const all = (node: Node | undefined, name: string): Node[] => node?.children.filter(({ local }) => local === name) ?? [];
+const text = (node: Node | undefined, path: string): string => at(node, path)?.text.trim() ?? '';
+const number = (node: Node | undefined, path: string): number | undefined => {
+  const value = text(node, path);
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : undefined;
+};
+
+const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance + 1e-6 * Math.max(1, Math.abs(a) * 1e-6);
+const sum = (list: (number | undefined)[]) => list.reduce<number>((total, value) => total + (value ?? 0), 0);
+const money = new Intl.NumberFormat('tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function validVkn(id: string): boolean {
+  if (!/^\d{10}$/.test(id)) return false;
+  let total = 0;
+  for (let place = 0; place < 9; place++) {
+    const digit = (Number(id[place]) + 9 - place) % 10;
+    if (digit) total += (digit * 2 ** (9 - place)) % 9 || 9;
+  }
+  return (10 - (total % 10)) % 10 === Number(id[9]);
+}
+
+export function validTckn(id: string): boolean {
+  if (!/^[1-9]\d{10}$/.test(id)) return false;
+  const digits = [...id].map(Number);
+  const odd = sum([0, 2, 4, 6, 8].map((place) => digits[place]));
+  const even = sum([1, 3, 5, 7].map((place) => digits[place]));
+  return (odd * 7 - even + 100) % 10 === digits[9] && sum(digits.slice(0, 10)) % 10 === digits[10];
+}
+
+export function validIban(iban: string): boolean {
+  const all = iban.replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(all) || (all.startsWith('TR') && !/^TR\d{24}$/.test(all))) return false;
+  const digits = [...all.slice(4), ...all.slice(0, 4)].map((letter) => Number.parseInt(letter, 36)).join('');
+  return BigInt(digits) % 97n === 1n;
+}
+
+const LIRA = /^TR[YL]$/;
+
+/** Kimliği bilinmeyen alıcı için kullanılan numaralar. */
+const ANYONE = new Set(['11111111111', '2222222222']);
+
+function party(node: Node | undefined): Party {
+  const ids = all(at(node, 'Party'), 'PartyIdentification').map((found) => at(found, 'ID'));
+  const id = ids.find((found) => /^(?:VKN|TCKN)$/i.test(found?.attribute('schemeID') ?? '')) ?? ids[0];
+  const person = [text(node, 'Party/Person/FirstName'), text(node, 'Party/Person/FamilyName')].filter(Boolean).join(' ');
+  return { name: text(node, 'Party/PartyName/Name') || person, id: id?.text.trim() ?? '', scheme: id?.attribute('schemeID')?.toUpperCase() ?? '' };
+}
+
+interface Tax {
+  name: string;
+  code: string;
+  base: number | undefined;
+  amount: number | undefined;
+  percent: number | undefined;
+  /** Hesaplanan ama toplama eklenmeyen vergi: stopaj düşülür, teşvikli yatırımın KDV'si hiç alınmaz. */
+  minus: boolean;
+  node: Node;
+}
+
+function taxes(total: Node): Tax[] {
+  return all(total, 'TaxSubtotal').map((node) => {
+    const code = text(node, 'TaxCategory/TaxScheme/TaxTypeCode');
+    return {
+      name: code === '0015' ? 'KDV' : text(node, 'TaxCategory/TaxScheme/Name') || code,
+      code,
+      base: number(node, 'TaxableAmount'),
+      amount: number(node, 'TaxAmount'),
+      percent: number(node, 'Percent') ?? number(node, 'TaxCategory/Percent'),
+      minus: number(node, 'CalculationSequenceNumeric') === -1,
+      node,
+    };
+  });
+}
+
+const signed = (list: Tax[]) => sum(list.map(({ amount, minus }) => (minus ? -(amount ?? 0) : amount)));
+const collected = (list: Tax[]) => sum(list.map(({ amount, minus }) => (minus ? 0 : amount)));
+
+/** Belgeden okunanlar ve hesapta, kimliklerde bulunan sorunlar. */
+export function inspect(root: Node, now = new Date()): Invoice {
+  const body = root.children.find(({ kind }) => kind === 'element');
+  const findings: Finding[] = [];
+  const say = (level: Level, place: string, text: string) => findings.push({ level, place, text });
+  const kind = KINDS[body?.local ?? ''] ?? '';
+  const date = text(body, 'IssueDate');
+  const currency = text(body, 'DocumentCurrencyCode');
+  const totals = at(body, 'LegalMonetaryTotal');
+  const lines = [...all(body, 'InvoiceLine'), ...all(body, 'CreditNoteLine')];
+  const invoice: Invoice = {
+    kind,
+    id: text(body, 'ID'),
+    uuid: text(body, 'UUID'),
+    date,
+    profile: text(body, 'ProfileID'),
+    type: text(body, 'InvoiceTypeCode') || text(body, 'CreditNoteTypeCode'),
+    currency,
+    supplier: party(at(body, 'AccountingSupplierParty') ?? at(body, 'DespatchSupplierParty') ?? at(body, 'SenderParty')),
+    customer: party(at(body, 'AccountingCustomerParty') ?? at(body, 'DeliveryCustomerParty') ?? at(body, 'ReceiverParty')),
+    payable: number(totals, 'PayableAmount'),
+    lines: lines.length || all(body, 'DespatchLine').length,
+    findings,
+  };
+  if (!kind) {
+    say('hata', 'Belge', body ? `<${body.name}> bilinen bir e-belge değil` : 'belge boş');
+    return invoice;
+  }
+
+  const show = (value: number | undefined) => (value === undefined ? 'yok' : `${money.format(value)}${currency && !LIRA.test(currency) ? ` ${currency}` : ''}`);
+  /** `others`: hesabı başka kuran ama doğru sayılan faturalarda çıkabilecek değerler. */
+  const equal = (place: string, what: string, written: number | undefined, wanted: number, tolerance: number, others: number[] = []) => {
+    if (written === undefined || [wanted, ...others].some((value) => near(written, value, tolerance))) return;
+    say('hata', place, `${what} ${show(written)} yazılmış, hesaba göre ${show(wanted)}`);
+  };
+
+  // Kimlik
+  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(invoice.uuid)) say('hata', 'ETTN', invoice.uuid ? `${invoice.uuid} geçerli bir ETTN değil` : 'ETTN yok');
+  if (body?.local === 'Invoice') {
+    const year = /^[A-Z0-9]{3}(20\d\d)\d{9}$/.exec(invoice.id)?.[1];
+    if (!year) say('hata', 'Fatura no', `${invoice.id || 'boş'}: üç harf, yıl ve dokuz rakamdan oluşmalı`);
+    else if (date && !date.startsWith(year)) say('hata', 'Fatura no', `numaradaki yıl ${year}, fatura tarihi ${date}`);
+  }
+  if (!/^\d{4}-\d\d-\d\d/.test(date) || Number.isNaN(Date.parse(date.slice(0, 10)))) say('hata', 'Tarih', `${date || 'boş'}: okunamıyor`);
+  else if (Date.parse(date.slice(0, 10)) > now.getTime() + 864e5) say('uyarı', 'Tarih', `${date} ileri bir tarih`);
+  for (const [place, { id, scheme }] of [['Satıcı', invoice.supplier], ['Alıcı', invoice.customer]] as const) {
+    if (!id && lines.length) say('uyarı', place, 'VKN ya da TCKN yok');
+    else if (!id) continue;
+    else if (ANYONE.has(id)) say('bilgi', place, `${id}, kimliği belirtilmeyen alıcılar için kullanılan numara`);
+    else if (scheme === 'VKN' ? !validVkn(id) : scheme === 'TCKN' ? !validTckn(id) : false) {
+      const size = scheme === 'VKN' ? 10 : 11;
+      say('hata', place, `${scheme} ${id} geçerli değil, ${id.length === size ? 'son hanesi tutmuyor' : `${size} haneli olmalı`}`);
+    }
+  }
+  for (const means of all(body, 'PaymentMeans')) {
+    const iban = text(means, 'PayeeFinancialAccount/ID');
+    if (/^\s*TR/i.test(iban) && !validIban(iban)) say('hata', 'IBAN', `${iban} geçerli değil, ödeme yapmadan önce satıcıya sorun`);
+  }
+
+  // Satırlar
+  lines.forEach((line, index) => {
+    const place = `${text(line, 'ID') || index + 1}. satır`;
+    const net = number(line, 'LineExtensionAmount');
+    const quantity = number(line, 'InvoicedQuantity') ?? number(line, 'CreditedQuantity');
+    const price = number(line, 'Price/PriceAmount');
+    if (quantity !== undefined && price !== undefined) {
+      const gross = (quantity * price) / (number(line, 'Price/BaseQuantity') || 1);
+      equal(place, 'tutar', net, gross + changes(line), 0.011);
+    }
+    for (const total of all(line, 'TaxTotal')) taxed(place, total, withheld(line));
+  });
+  const count = number(body, 'LineCountNumeric');
+  if (count !== undefined && lines.length && count !== lines.length) say('uyarı', 'Satırlar', `${count} satır yazılmış, ${lines.length} satır var`);
+
+  // Vergiler
+  function withheld(node: Node | undefined): number {
+    return sum(all(node, 'WithholdingTaxTotal').map((total) => number(total, 'TaxAmount')));
+  }
+  function taxed(place: string, total: Node, held: number, kind = '') {
+    const list = taxes(total);
+    for (const { name, base, amount, percent, code, node } of list) {
+      const label = `${place}${place ? ', ' : ''}${kind || name}${percent === undefined ? '' : ` %${percent}`}`;
+      // Tevkifat iadesinde matrah ve vergi, iade edilen tevkifatın payıdır.
+      if (base !== undefined && percent !== undefined && !/TEVKIFATIADE/.test(invoice.type)) equal(label, 'vergi', amount, (base * percent) / 100, 0.011);
+      if (code !== '0015' || kind || percent === undefined) continue;
+      const old = date < '2023-07-10';
+      if (!(old ? [0, 1, 8, 18] : [0, 1, 10, 20]).includes(percent) && !/IADE/.test(invoice.type)) {
+        say('uyarı', label, old ? '10 Temmuz 2023 öncesinde KDV oranları %1, %8 ve %18 idi' : '10 Temmuz 2023\'ten beri KDV oranları %1, %10 ve %20');
+      }
+      if (percent === 0 && !place && !/IADE/.test(invoice.type) && !text(node, 'TaxCategory/TaxExemptionReasonCode') && !text(node, 'TaxCategory/TaxExemptionReason')) say('uyarı', label, 'KDV alınmamış ama istisna sebebi yazılmamış');
+    }
+    if (list.length) equal(place || kind || 'Vergiler', kind ? 'tevkifat toplamı' : 'vergi toplamı', number(total, 'TaxAmount'), signed(list), 0.011 * list.length, [collected(list), signed(list) - held]);
+  }
+  /** İskontolar eksi, artırımlar artı. */
+  function changes(node: Node | undefined): number {
+    return sum(all(node, 'AllowanceCharge').map((found) => (text(found, 'ChargeIndicator') === 'true' ? 1 : -1) * (number(found, 'Amount') ?? 0)));
+  }
+  /** İhracatta mal bedeline eklenen navlun ve sigorta. */
+  function freight(node: Node | undefined): number {
+    return sum((node?.children ?? []).map((child) => (/^(?:InsuranceValueAmount|DeclaredForCarriageValueAmount)$/.test(child.local) ? Number(child.text) || 0 : freight(child))));
+  }
+  const totalsOf = all(body, 'TaxTotal');
+  for (const total of totalsOf) taxed('', total, withheld(body));
+  const held = all(body, 'WithholdingTaxTotal');
+  for (const total of held) taxed('', total, 0, 'Tevkifat');
+
+  const own = totalsOf.flatMap(taxes);
+  const inner = lines.flatMap((line) => all(line, 'TaxTotal').flatMap(taxes));
+  // Satırlarda yazılan vergi, belge toplamında oran oran aynı çıkmalı.
+  if (inner.length && lines.every((line) => all(line, 'TaxTotal').length)) {
+    // Kimi fatura belge toplamına oranı yazmaz, o zaman yalnızca verginin türüne bakılır.
+    const rated = [...own, ...inner].every(({ percent }) => percent !== undefined);
+    const group = (list: Tax[]) => Map.groupBy(list, ({ code, percent }) => (rated ? `${code} ${percent}` : code));
+    const [outer, below] = [group(own), group(inner)];
+    for (const [key, list] of below) {
+      const label = `${list[0]?.name}${rated ? ` %${list[0]?.percent}` : ''}`;
+      const found = outer.get(key);
+      if (!found) say('hata', label, `satırlarda ${show(signed(list))} var, belge toplamında yok`);
+      else {
+        const [a, b] = [signed(found), signed(list)];
+        if (!near(a, b, 0.006 * list.length + 0.005)) say('hata', label, `belge toplamında ${show(a)}, satırların toplamı ${show(b)}`);
+      }
+    }
+  }
+
+  // Toplamlar
+  if (totals && lines.length) {
+    const nets = sum(lines.map((line) => number(line, 'LineExtensionAmount')));
+    const cuts = sum(lines.map(changes));
+    const slack = 0.006 * lines.length + 0.005;
+    const lineTotal = number(totals, 'LineExtensionAmount');
+    const place = 'Toplamlar';
+    // Mal hizmet toplamına kimi program iskontolu, kimi iskontosuz tutarı yazıyor.
+    if (lineTotal !== undefined && !near(lineTotal, nets, slack) && !near(lineTotal, nets - cuts, slack)) {
+      say('hata', place, `mal hizmet toplamı ${show(lineTotal)} yazılmış, satırların toplamı ${show(nets)}`);
+    }
+    // Belge iskontosu vergiden önce düşülür, komisyoncu faturasındaki masraflar ise ödenecek tutardan.
+    const extra = changes(body);
+    const before = number(totals, 'TaxExclusiveAmount');
+    equal(place, 'vergisiz tutar', before, nets + extra, slack, [nets, nets + extra + freight(body)]);
+    const net = before ?? nets + extra;
+    const inclusive = number(totals, 'TaxInclusiveAmount');
+    const special = /OZELMATRAH/.test(invoice.type) ? [net] : [];
+    equal(place, 'vergiler dahil tutar', inclusive, net + signed(own), 0.011 * Math.max(1, own.length), [net + collected(own), ...special]);
+    const cut = withheld(body);
+    const due = (inclusive ?? net + collected(own)) - cut + (number(totals, 'PayableRoundingAmount') ?? 0) - (number(totals, 'PrepaidAmount') ?? 0);
+    const { payable } = invoice;
+    if (payable === undefined) say('hata', place, 'ödenecek tutar yok');
+    // Tevkifatı vergiler dahil tutardan baştan düşenler de var.
+    else equal(place, 'ödenecek tutar', payable, due, 0.011, [due + cut, ...(extra && before !== undefined && near(before, nets, slack) ? [due + extra] : [])]);
+    if (cut && !/TEVKIFAT|IADE|SGK/.test(invoice.type)) say('uyarı', 'Tevkifat', `tevkifat var ama fatura tipi ${invoice.type || 'boş'}`);
+    if (!cut && invoice.type === 'TEVKIFAT') say('uyarı', 'Tevkifat', 'fatura tipi TEVKIFAT ama tevkifat tutarı yok');
+    for (const note of all(body, 'Note')) {
+      const words = amountInWords(note.text);
+      if (words !== undefined && payable !== undefined && !near(words, payable, 0.001)) say('uyarı', 'Yazıyla tutar', `notta ${show(words)} yazıyor, ödenecek tutar ${show(payable)}`);
+    }
+  }
+
+  // Para birimi
+  if (currency) {
+    const seen = new Set<string>();
+    const visit = (node: Node) => {
+      const found = node.attribute('currencyID');
+      if (found) seen.add(found);
+      node.children.forEach(visit);
+    };
+    for (const node of [...totalsOf, ...held, ...(totals ? [totals] : []), ...lines]) visit(node);
+    seen.delete(currency);
+    if (seen.size) say('hata', 'Para birimi', `fatura ${currency}, içinde ${[...seen].join(', ')} tutar da var`);
+    if (!LIRA.test(currency) && !at(body, 'PricingExchangeRate/CalculationRate')) say('uyarı', 'Para birimi', `${currency} fatura, kur yazılmamış`);
+  }
+  const weight: Record<Level, number> = { hata: 0, uyarı: 1, bilgi: 2 };
+  findings.sort((a, b) => weight[a.level] - weight[b.level]);
+  return invoice;
+}
+
+export interface Attachment {
+  name: string;
+  mime: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+/** Belgeye gömülü dosyalar: görünüm şablonu, PDF, resim. */
+export function attachments(root: Node): Attachment[] {
+  const out: Attachment[] = [];
+  const visit = (node: Node) => {
+    if (node.local === 'EmbeddedDocumentBinaryObject') {
+      const letters = node.text.replace(/\s+/g, '');
+      if (/^[A-Za-z\d+/]+=*$/.test(letters)) {
+        out.push({
+          name: node.attribute('filename') ?? '',
+          mime: node.attribute('mimeCode') ?? '',
+          bytes: Uint8Array.from(atob(letters), (letter) => letter.charCodeAt(0)),
+        });
+      }
+    }
+    node.children.forEach(visit);
+  };
+  visit(root);
+  return out;
+}
+
+/** Zarf içindeki belgeler, her biri kendi başına belge olarak. Zarf değilse belgenin kendisi. */
+export function unwrap(root: Node): Node[] {
+  const body = root.children.find(({ kind }) => kind === 'element');
+  if (body?.local !== 'StandardBusinessDocument') return [root];
+  const out: Node[] = [];
+  const visit = (node: Node) => {
+    if (KINDS[node.local] && node.children.length) {
+      const alone = new Node('root');
+      alone.append(node);
+      out.push(alone);
+    } else [...node.children].forEach(visit);
+  };
+  visit(body);
+  return out;
+}

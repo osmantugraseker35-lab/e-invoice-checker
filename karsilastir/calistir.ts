@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Node } from '../src/dugum.ts';
+import { signatures } from '../src/imza.ts';
+import { canonical } from '../src/kanonik.ts';
 import { parse } from '../src/xml.ts';
 import { select, type Value } from '../src/xpath.ts';
 import { Stylesheet } from '../src/xslt.ts';
@@ -35,6 +37,17 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (job.ifade) {
       const root = parse(job.xml);
       console.log(JSON.stringify({ values: [...elements(root)].map((node) => shown(select(job.ifade, node, { p: 'urn:p' }))) }));
+      continue;
+    }
+    if (job.imza) {
+      const found = await signatures(parse(Buffer.from(job.imza, 'base64')));
+      console.log(JSON.stringify(found.map(({ valid, problems }) => ({ valid, problems }))));
+      continue;
+    }
+    if (job.kanonik) {
+      const root = parse(Buffer.from(job.xml, 'base64'));
+      const top = job.sıra === undefined ? root : ([...elements(root)][job.sıra] as Node);
+      console.log(JSON.stringify({ text: canonical(top, { ...job.kanonik, prefixes: new Set(job.kanonik.prefixes) }) }));
       continue;
     }
     const key = job.xslt;

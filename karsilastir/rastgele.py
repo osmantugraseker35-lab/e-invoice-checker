@@ -255,7 +255,7 @@ def ask(jobs):
     out = subprocess.run(command, input="\n".join(map(json.dumps, jobs)), capture_output=True, encoding="utf-8")
     if out.returncode:
         sys.exit(out.stderr[:3000])
-    return map(json.loads, out.stdout.splitlines())
+    return map(json.loads, out.stdout.rstrip("\n").split("\n"))
 
 
 def shown(value):
