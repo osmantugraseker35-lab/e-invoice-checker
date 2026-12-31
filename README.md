@@ -4,7 +4,7 @@ e-Fatura, e-Arşiv ve e-İrsaliye XML'ini tarayıcıda açar. Tutarları, VKN ve
 
 *[English summary below](#english)*
 
-**[Tarayıcıda aç](https://osmantugraseker35-lab.github.io/suret/)**
+**[Tarayıcıda aç](https://osmantugraseker35-lab.github.io/e-invoice-checker/)**
 
 ![IBAN'ı imzadan sonra değiştirilmiş örnek fatura](docs/sayfa.png)
 
@@ -12,7 +12,7 @@ e-Fatura bir XML dosyasıdır, kâğıt hâli içine gömülü bir XSLT şablonu
 
 ## İndir
 
-Windows için [suret.exe](https://github.com/osmantugraseker35-lab/suret/releases/latest/download/suret.exe): indirip çift tıkla, kurulum istemez, internetsiz çalışır. Dosya imzalı olmadığı için Windows ilk açılışta uyarır; "Ek bilgi", sonra "Yine de çalıştır" de. Microsoft Edge WebView2 gerekir, Windows 11'de hazır gelir. Program her açılışta yeni sürüm var mı diye GitHub'a bakar ve kendini günceller.
+Windows için [e-invoice-checker.exe](https://github.com/osmantugraseker35-lab/e-invoice-checker/releases/latest/download/e-invoice-checker.exe): indirip çift tıkla, kurulum istemez, internetsiz çalışır. Dosya imzalı olmadığı için Windows ilk açılışta uyarır; "Ek bilgi", sonra "Yine de çalıştır" de. Microsoft Edge WebView2 gerekir, Windows 11'de hazır gelir. Program her açılışta yeni sürüm var mı diye GitHub'a bakar ve kendini günceller.
 
 ## Neye bakıyor
 
@@ -138,7 +138,7 @@ Denetim o anda görüntülediğiniz belge için çalışır. CSV ve Excel raporl
 
 ## English
 
-Windows: [download suret.exe](https://github.com/osmantugraseker35-lab/suret/releases/latest/download/suret.exe). No installer, works offline, needs WebView2. The file is unsigned, so Windows warns on first run. It checks GitHub for a new version at startup and updates itself.
+Windows: [download e-invoice-checker.exe](https://github.com/osmantugraseker35-lab/e-invoice-checker/releases/latest/download/e-invoice-checker.exe). No installer, works offline, needs WebView2. The file is unsigned, so Windows warns on first run. It checks GitHub for a new version at startup and updates itself.
 
 Opens Turkish e-invoice files (UBL-TR XML) in the browser, renders them with their embedded XSLT, and checks totals, tax numbers, IBAN and the XAdES signature, including the certificate chain and the revocation lists of the Turkish authorities. Several invoices can be exported to Excel. Nothing is uploaded. The XSLT 1.0 engine is written from scratch because Chrome dropped its own.
 
