@@ -14,7 +14,7 @@ e-Fatura bir XML dosyasıdır, kâğıt hâli içine gömülü bir XSLT şablonu
 - **Kimlik.** VKN, TCKN ve IBAN'ın sağlama haneleri, fatura numarası, ETTN, tarihe göre KDV oranı. Birden çok dosya açılınca yinelenen ETTN ve numaralar.
 - **İmza.** Belgenin özeti, imza değeri, sertifikanın imza anında geçerli olup olmadığı. İmzadan sonra IBAN'ın tek hanesi değişse görünür. İmzanın dışında bırakılmış ya da içine sonradan konmuş öğe varsa söylenir.
 
-Zip ve GİB zarfı içindekiler de açılır. Çok dosyada liste çıkar, CSV olarak indirilir. 80 MB'lık bir zip'teki 1.000 fatura 3 saniyede listeleniyor.
+Zip ve GİB zarfı içindekiler de açılır. Çok dosyada liste çıkar; satıcı, alıcı, numara ya da tarihle aranır, faturalar ve kalemleri Excel dosyası olarak iner. 80 MB'lık bir zip'teki 1.000 fatura 3 saniyede listeleniyor.
 
 ## Komut satırı
 

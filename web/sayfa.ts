@@ -92,7 +92,7 @@ function show(row: Row): void {
   find('gorunum').hidden = true;
   frame.clear();
   draw(row);
-  list.querySelectorAll('tbody tr').forEach((line, index) => line.toggleAttribute('aria-current', rows[index] === row));
+  list.querySelectorAll('tbody tr').forEach((line, index) => line.toggleAttribute('aria-current', filtered()[index] === row));
 }
 
 function files(inner: Attachment[]): void {
@@ -135,11 +135,36 @@ function draw(row: Row, own = true, problem = ''): void {
   });
 }
 
+const search = find<HTMLInputElement>('ara');
+const onlyBad = find<HTMLInputElement>('sorunlu');
+const plain = (text: string) => text.toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
+const bad = (row: Row) => verdict(row) === 'geçersiz' || findings(row).some(({ level }) => level === 'hata');
+
+/** Listede görünenler: arama kutusundaki sözcüklerin hepsi geçmeli. */
+function filtered(): Row[] {
+  const words = plain(search.value).split(/\s+/).filter(Boolean);
+  return rows.filter((row) => {
+    if (onlyBad.checked && !bad(row)) return false;
+    const { invoice, name } = row;
+    const all = plain([invoice.id, invoice.supplier.name, invoice.supplier.id, invoice.customer.name, invoice.customer.id, day(invoice.date), name].join(' '));
+    return words.every((word) => all.includes(word));
+  });
+}
+
+function total(visible: Row[]): string {
+  const sums = new Map<string, number>();
+  for (const { invoice } of visible) if (invoice.payable !== undefined) sums.set(invoice.currency, (sums.get(invoice.currency) ?? 0) + invoice.payable);
+  const start = visible.length === rows.length ? 'Ö' : `${visible.length} belge, ö`;
+  return `${start}denecek toplam ${[...sums].map(([currency, sum]) => `${money.format(sum)} ${currency}`).join(' + ') || 'yok'}`;
+}
+
 function fill(): void {
   list.hidden = rows.length < 2;
   find('liste-adi').textContent = `${rows.length} belge`;
+  const visible = filtered();
+  find('toplam').textContent = total(visible);
   list.querySelector('tbody')!.replaceChildren(
-    ...(list.hidden ? [] : rows).map((row) => {
+    ...(list.hidden ? [] : visible).map((row) => {
       const { invoice } = row;
       const line = make('tr');
       const name = make('td');
@@ -155,6 +180,7 @@ function fill(): void {
         make('td', signed, signed === 'geçersiz' ? 'hata' : ''),
         make('td', summary(row), findings(row).some(({ level }) => level === 'hata') ? 'hata' : ''),
       );
+      line.toggleAttribute('aria-current', row === shown);
       line.addEventListener('click', () => show(row));
       return line;
     }),
@@ -191,6 +217,8 @@ async function load(sources: Source[], sample = ''): Promise<void> {
     report(failed, failed.length > 0);
     if (!next.length) return;
     rows = next;
+    search.value = '';
+    onlyBad.checked = false;
     repeated = repeats(rows);
     fill();
     show(rows[0]!);
@@ -221,10 +249,24 @@ picker.addEventListener('change', () => {
 for (const button of samples) button.addEventListener('click', () => void example(button.dataset.ornek!));
 find('yazdir').addEventListener('click', () => frame.print());
 find('html').addEventListener('click', () => shown && save(`${shown.invoice.id || 'belge'}.html`, page, 'text/html'));
+search.addEventListener('input', fill);
+onlyBad.addEventListener('change', fill);
+
+const writer = new Helper();
+function saveExcel(button: HTMLElement, wanted: Row[], name: string): void {
+  const label = button.textContent;
+  button.textContent = 'Hazırlanıyor';
+  writer.ask({ excel: wanted.map((row) => ({ row, found: findings(row).map(({ level, place, text }) => `${level}: ${place}, ${text}`).join('; ') })) }, (answer) => {
+    button.textContent = answer ? label : 'Yazılamadı';
+    if (answer && 'excel' in answer) save(name, answer.excel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  });
+}
+find('excel').addEventListener('click', () => saveExcel(find('excel'), filtered(), 'faturalar.xlsx'));
+find('tek-excel').addEventListener('click', () => shown && saveExcel(find('tek-excel'), [shown], `${shown.invoice.id || 'fatura'}.xlsx`));
 find('csv').addEventListener('click', () => {
   // Excel, = ile başlayan hücreyi formül sayar.
   const cell = (text: string) => `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
-  const lines = rows.map((row) => {
+  const lines = filtered().map((row) => {
     const { invoice, name } = row;
     const { supplier, customer } = invoice;
     return [name, invoice.kind, invoice.id, invoice.uuid, day(invoice.date), supplier.name, supplier.id, customer.name, customer.id, invoice.payable === undefined ? '' : String(invoice.payable).replace('.', ','), invoice.currency, verdict(row), findings(row).map(({ level, place, text }) => `${level}: ${place}, ${text}`).join('; ')];

@@ -298,6 +298,52 @@ export function inspect(root: Node, now = new Date()): Invoice {
   return invoice;
 }
 
+/** Faturanın bir satırı. */
+export interface Item {
+  code: string;
+  name: string;
+  quantity: number | undefined;
+  unit: string;
+  price: number | undefined;
+  discount: number | undefined;
+  net: number | undefined;
+  vatPercent: number | undefined;
+  vat: number | undefined;
+}
+
+export function items(root: Node): Item[] {
+  const body = root.children.find(({ kind }) => kind === 'element');
+  return ['InvoiceLine', 'CreditNoteLine', 'DespatchLine'].flatMap((name) => all(body, name)).map((line) => {
+    const amount = ['InvoicedQuantity', 'CreditedQuantity', 'DeliveredQuantity'].find((path) => at(line, path)) ?? 'InvoicedQuantity';
+    const vats = all(line, 'TaxTotal').flatMap(taxes).filter(({ code }) => code === '0015');
+    const cuts = all(line, 'AllowanceCharge').filter((node) => text(node, 'ChargeIndicator') !== 'true');
+    return {
+      code: ['SellersItemIdentification', 'BuyersItemIdentification', 'ManufacturersItemIdentification'].map((path) => text(line, `Item/${path}/ID`)).find(Boolean) ?? '',
+      name: text(line, 'Item/Name'),
+      quantity: number(line, amount),
+      unit: at(line, amount)?.attribute('unitCode') ?? '',
+      price: number(line, 'Price/PriceAmount'),
+      discount: cuts.length ? sum(cuts.map((node) => number(node, 'Amount'))) : undefined,
+      net: number(line, 'LineExtensionAmount'),
+      vatPercent: vats.length === 1 ? vats[0]!.percent : undefined,
+      vat: vats.length ? sum(vats.map(({ amount: value }) => value)) : undefined,
+    };
+  });
+}
+
+/** Belgenin toplamları, faturada yazdığı gibi. */
+export function amounts(root: Node): { net: number | undefined; vat: number | undefined; otherTaxes: number | undefined; inclusive: number | undefined } {
+  const body = root.children.find(({ kind }) => kind === 'element');
+  const own = all(body, 'TaxTotal').flatMap(taxes);
+  const add = (list: Tax[]) => (list.length ? signed(list) : undefined);
+  return {
+    net: number(body, 'LegalMonetaryTotal/TaxExclusiveAmount'),
+    vat: add(own.filter(({ code }) => code === '0015')),
+    otherTaxes: add(own.filter(({ code }) => code !== '0015')),
+    inclusive: number(body, 'LegalMonetaryTotal/TaxInclusiveAmount'),
+  };
+}
+
 export interface Attachment {
   name: string;
   mime: string;

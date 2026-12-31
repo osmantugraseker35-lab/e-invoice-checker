@@ -1,6 +1,6 @@
 export { type Failed, type Opened, type Page, type Verdict, open, render, repeats, signedByOther, verdict } from './belge.ts';
 export { Node } from './dugum.ts';
-export { type Attachment, type Finding, type Invoice, type Level, type Party, attachments, inspect, unwrap, validIban, validTckn, validVkn } from './fatura.ts';
+export { type Attachment, type Finding, type Invoice, type Item, type Level, type Party, amounts, attachments, inspect, items, unwrap, validIban, validTckn, validVkn } from './fatura.ts';
 export { type Signature, signatures } from './imza.ts';
 export { type Canonical, canonical } from './kanonik.ts';
 export type { Certificate } from './sertifika.ts';

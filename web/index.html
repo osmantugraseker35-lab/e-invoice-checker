@@ -34,7 +34,15 @@
     <section id="liste" hidden>
       <div class="baslik">
         <h2 id="liste-adi"></h2>
-        <button type="button" id="csv">Listeyi CSV indir</button>
+        <div class="isler">
+          <button type="button" id="excel" title="Faturalar bir sayfada, kalemleri ötekinde">Excel indir</button>
+          <button type="button" id="csv">CSV indir</button>
+        </div>
+      </div>
+      <div class="arama">
+        <label>Ara <input type="search" id="ara" placeholder="satıcı, alıcı, no ya da tarih" autocomplete="off" /></label>
+        <label><input type="checkbox" id="sorunlu" /> Yalnızca sorunlular</label>
+        <p id="toplam" role="status"></p>
       </div>
       <div class="kaydir" tabindex="0" role="region" aria-labelledby="liste-adi">
         <table>
@@ -53,6 +61,7 @@
         <div id="ekler"></div>
         <div class="isler">
           <button type="button" id="yazdir">Yazdır</button>
+          <button type="button" id="tek-excel">Excel indir</button>
           <button type="button" id="html">HTML indir</button>
         </div>
       </section>
