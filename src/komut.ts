@@ -36,7 +36,7 @@ async function main(): Promise<number> {
   const good: Opened[] = [];
   const bad: Failed[] = [];
   for (const path of positionals.flatMap((given) => [...files(given)])) {
-    for (const found of await open(path, new Uint8Array(readFileSync(path)))) 'error' in found ? bad.push(found) : good.push(found);
+    for await (const found of open(path, new Uint8Array(readFileSync(path)))) 'error' in found ? bad.push(found) : good.push(found);
   }
   const again = repeats(good);
   const report = good.map((opened) => {
@@ -68,7 +68,7 @@ async function main(): Promise<number> {
       let file = wanted;
       for (let count = 2; taken.has(file.toLowerCase()); count++) file = `${wanted}-${count}`;
       taken.add(file.toLowerCase());
-      const { html, problem } = render(opened);
+      const { html, problem } = render(opened.root);
       if (problem) console.error(`${opened.name}: belgenin görünüm şablonu çalışmadı (${problem}), suret'in görünümü kullanıldı`);
       writeFileSync(join(values.html, `${file}.html`), html);
     }

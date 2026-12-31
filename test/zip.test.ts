@@ -38,11 +38,12 @@ function zip(files: [name: string, data: Uint8Array, flags?: number][]): Uint8Ar
   return new Uint8Array(Buffer.concat([...parts, directory, end]));
 }
 
+const all = (bytes: Uint8Array<ArrayBuffer>) => Array.fromAsync(unzip(bytes, () => true));
 const SOUND = new Uint8Array(readFileSync(new URL('../ornek/fatura.xml', import.meta.url)));
 
 test('arşivdeki belgeler, iç arşiv, bozuk dosya', async () => {
   const inner = zip([['iç.xml', SOUND]]);
-  const found = await open('ocak.zip', zip([['klasör/', text('')], ['ş/fatura.xml', SOUND], ['oku.txt', text('x')], ['iç.zip', inner], ['bozuk.xml', text('<a>')], ['__MACOSX/._fatura.xml', text('x')]]));
+  const found = await Array.fromAsync(open('ocak.zip', zip([['klasör/', text('')], ['ş/fatura.xml', SOUND], ['oku.txt', text('x')], ['iç.zip', inner], ['bozuk.xml', text('<a>')], ['__MACOSX/._fatura.xml', text('x')]])));
   assert.deepEqual(found.map((one) => [one.name, 'error' in one ? one.error : one.invoice.id]), [
     ['ocak.zip/ş/fatura.xml', 'ORN2026000000001'],
     ['ocak.zip/iç.zip/iç.xml', 'ORN2026000000001'],
@@ -52,17 +53,19 @@ test('arşivdeki belgeler, iç arşiv, bozuk dosya', async () => {
   assert.equal(repeats(good).get(good[0]!)?.text, 'aynı ETTN başka dosyada da var: ocak.zip/iç.zip/iç.xml');
 });
 
-test('açılınca devleşen arşiv yarıda kesilir', async () => {
-  const bomb = zip([['a.xml', Buffer.alloc(300 * 1024 * 1024)]]);
-  assert.ok(bomb.length < 400_000);
-  await assert.rejects(unzip(bomb, () => true), /açılınca çok büyük/);
+test('açılınca devleşen, parolalı ve bozuk dosya ötekileri durdurmaz', async () => {
+  const bomb = zip([['a.xml', Buffer.alloc(80 * 1024 * 1024)], ['b.xml', text('<b/>'), 1], ['c.xml', text('<c/>')]]);
+  assert.ok(bomb.length < 100_000);
+  const [big, locked, good] = await all(bomb);
+  assert.match(String(big?.bytes), /açılınca çok büyük/);
+  assert.match(String(locked?.bytes), /parolalı/);
+  assert.deepEqual(good, { name: 'c.xml', bytes: text('<c/>') });
+
+  const broken = zip([['a.xml', text('<a/>'.repeat(50))]]);
+  broken.fill(0xff, 36, 44);
+  assert.match(String((await all(broken))[0]?.bytes), /arşivde bozulmuş/);
 });
 
-test('parolalı, yarım ve bozuk arşiv', async () => {
-  await assert.rejects(unzip(zip([['a.xml', text('<a/>'), 1]]), () => true), /a\.xml parolalı/);
-  const whole = zip([['a.xml', text('<a/>'.repeat(50))]]);
-  await assert.rejects(unzip(whole.slice(0, -10), () => true), /arşivin sonu yok/);
-  const broken = whole.slice();
-  broken.fill(0xff, 36, 44);
-  await assert.rejects(unzip(broken, () => true), /arşiv bozuk/);
+test('yarım arşiv', async () => {
+  await assert.rejects(all(zip([['a.xml', text('<a/>')]]).slice(0, -10)), /arşivin sonu yok/);
 });

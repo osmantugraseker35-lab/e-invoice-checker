@@ -1,0 +1,384 @@
+@import '@fontsource-variable/asap/wght.css';
+
+/* Fatura koçanının pembe suret yaprağı ve karbon kâğıdı. */
+:root {
+  color-scheme: light dark;
+  --yaprak: light-dark(#f7dde1, #1a1936);
+  --karbon: light-dark(#2a2873, #f1ccd3);
+  --soluk: light-dark(#5c5590, #b8a4c4);
+  --cizgi: light-dark(#d9a9b8, #4b4678);
+  --kirmizi: light-dark(#b3152b, #ff8d92);
+  --uzeri: light-dark(#f1cbd2, #2a2853);
+  font: 400 1rem/1.5 'Asap Variable', Verdana, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--yaprak);
+  color: var(--karbon);
+}
+
+body.surukle::after {
+  content: 'Bırakın, açılsın';
+  position: fixed;
+  inset: 0.75rem;
+  display: grid;
+  place-items: center;
+  border: 3px dashed var(--karbon);
+  background: color-mix(in srgb, var(--yaprak) 88%, transparent);
+  font-size: 2rem;
+}
+
+header,
+#durum,
+#liste,
+main,
+footer {
+  max-width: 88rem;
+  margin-inline: auto;
+  padding-inline: 1.5rem;
+}
+
+header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 2rem;
+  align-items: end;
+  padding-block: 1.5rem 1rem;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+h3 {
+  margin-block-start: 1.75rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.ac {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-block-start: 0.75rem;
+}
+
+.ac span {
+  color: var(--soluk);
+}
+
+.ornekler {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border: 2px solid var(--karbon);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--uzeri);
+}
+
+button:active {
+  background: var(--cizgi);
+}
+
+#sec {
+  background: var(--karbon);
+  color: var(--yaprak);
+  font-size: 1.125rem;
+}
+
+#sec:hover {
+  background: var(--soluk);
+}
+
+.ornekler button,
+#csv,
+#ekler button {
+  padding: 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.ornekler button:hover,
+#csv:hover,
+#ekler button:hover {
+  background: none;
+  text-decoration-thickness: 2px;
+}
+
+.ornekler [aria-pressed='true'] {
+  min-height: 2rem;
+  padding-inline: 0.6rem;
+  background: var(--uzeri);
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--kirmizi);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--karbon);
+  color: var(--yaprak);
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.25em;
+}
+
+#durum:not(:empty) {
+  padding-block: 0.5rem;
+  white-space: pre-line;
+}
+
+.hata {
+  color: var(--kirmizi);
+}
+
+/* Liste */
+.baslik {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 2rem;
+}
+
+.kaydir {
+  max-height: 20rem;
+  overflow: auto;
+  margin-block-end: 1.5rem;
+  border-block: 2px solid var(--karbon);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: var(--yaprak);
+  text-align: start;
+}
+
+th,
+td {
+  padding: 0.4rem 1rem 0.4rem 0;
+  white-space: nowrap;
+}
+
+td:first-child,
+td:nth-child(2) {
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+td {
+  border-block-start: 1px solid var(--cizgi);
+}
+
+.sayi {
+  text-align: end;
+}
+
+tbody tr {
+  cursor: pointer;
+}
+
+tbody tr:hover,
+tbody tr[aria-current] {
+  background: var(--uzeri);
+}
+
+td:first-child {
+  max-width: 14rem;
+}
+
+td button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+/* Belge */
+main:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(18rem, 25rem) minmax(0, 1fr);
+  align-items: start;
+}
+
+.suret {
+  position: sticky;
+  top: 0;
+  max-height: 100dvh;
+  overflow-y: auto;
+  padding: 1.25rem 2rem 1.5rem 0;
+}
+
+#belge-adi {
+  overflow-wrap: anywhere;
+}
+
+/* Kaşe, imza denetiminin sonucudur. */
+#kase {
+  width: fit-content;
+  margin: 1.5rem 0 1.25rem 0.25rem;
+  padding: 0.35rem 0.9rem;
+  border: 3px double currentcolor;
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  rotate: -3deg;
+}
+
+#kase[data-sonuc='geçersiz'] {
+  color: var(--kirmizi);
+}
+
+#kase[data-sonuc='imzasız'] {
+  border-style: dashed;
+  outline: 0;
+  color: var(--soluk);
+}
+
+#imza p + p {
+  margin-block-start: 0.4rem;
+}
+
+.not {
+  color: var(--soluk);
+}
+
+ul {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#bulgular li {
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--cizgi);
+}
+
+#bulgular li:first-child {
+  border: 0;
+}
+
+#bulgular b {
+  display: block;
+}
+
+.isler {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block-start: 1.75rem;
+}
+
+.asil {
+  min-height: 100dvh;
+  padding: 1.25rem 0 3rem 2rem;
+  /* Koçandan koparma çizgisi. */
+  border-inline-start: 2px dashed var(--cizgi);
+}
+
+#gorunum {
+  margin-block-end: 0.75rem;
+}
+
+#kagit {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+}
+
+iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+  transform-origin: 0 0;
+}
+
+footer {
+  padding-block: 1.5rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 60rem) {
+  header,
+  main:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .suret {
+    position: static;
+    max-height: none;
+    padding-inline-end: 0;
+  }
+
+  .asil {
+    min-height: 0;
+    padding-inline-start: 0;
+    border-block-start: 2px dashed var(--cizgi);
+    border-inline-start: 0;
+  }
+}
+
+@media (max-width: 40rem) {
+  header,
+  #durum,
+  #liste,
+  main,
+  footer {
+    padding-inline: 1rem;
+  }
+}

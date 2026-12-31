@@ -10,10 +10,12 @@ import { isZip, unzip } from './zip.ts';
 export interface Opened {
   /** Dosyanın adı, arşivden çıktıysa arşivin adıyla birlikte. */
   name: string;
+  /** Belgenin içinden çıktığı XML ve zarfta kaçıncı belge olduğu. */
+  source: Uint8Array<ArrayBuffer>;
+  part: number;
   root: Node;
   invoice: Invoice;
   signatures: Signature[];
-  attachments: Attachment[];
 }
 
 export interface Failed {
@@ -31,28 +33,28 @@ export interface Page {
 
 export const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const looksLikeStylesheet = ({ name, mime, bytes }: Attachment) => /\.xslt?$/i.test(name) || (/xml/i.test(mime) && new TextDecoder().decode(bytes.subarray(0, 4096)).includes(XSL));
+export const looksLikeStylesheet = ({ name, mime, bytes }: Attachment) => /\.xslt?$/i.test(name) || (/xml/i.test(mime) && new TextDecoder().decode(bytes.subarray(0, 4096)).includes(XSL));
 
 /** Dosyadaki belgeler. Zip ve zarf içinde birden çok belge olabilir, biri bozuksa ötekiler yine açılır. */
-export async function open(name: string, bytes: Uint8Array<ArrayBuffer>, depth = 0): Promise<(Opened | Failed)[]> {
+export async function* open(name: string, source: Uint8Array<ArrayBuffer>, depth = 0): AsyncGenerator<Opened | Failed> {
   try {
-    if (isZip(bytes)) {
+    if (isZip(source)) {
       if (depth > 2) throw new Error('arşiv içinde arşiv fazla derin');
-      const entries = await unzip(bytes, (inner) => /\.(?:xml|zip)$/i.test(inner) && !/(?:^|\/)(?:__MACOSX|\._)/.test(inner));
-      if (!entries.length) throw new Error('arşivde XML yok');
-      const out: (Opened | Failed)[] = [];
-      for (const entry of entries) out.push(...(await open(`${name}/${entry.name}`, entry.bytes, depth + 1)));
-      return out;
+      let empty = true;
+      for await (const entry of unzip(source, (inner) => /\.(?:xml|zip)$/i.test(inner) && !/(?:^|\/)(?:__MACOSX|\._)/.test(inner))) {
+        empty = false;
+        const inner = `${name}/${entry.name}`;
+        if (entry.bytes instanceof Error) yield { name: inner, error: entry.bytes.message };
+        else yield* open(inner, entry.bytes, depth + 1);
+      }
+      if (empty) throw new Error('arşivde XML yok');
+      return;
     }
-    const roots = unwrap(parse(bytes));
+    const roots = unwrap(parse(source));
     if (!roots.length) throw new Error('zarfın içinde belge yok');
-    return await Promise.all(roots.map(async (root) => {
-      const invoice = inspect(root);
-      const found = await signatures(root);
-      return { name, root, invoice, signatures: found, attachments: attachments(root) };
-    }));
+    for (const [part, root] of roots.entries()) yield { name, source, part, root, invoice: inspect(root), signatures: await signatures(root) };
   } catch (error) {
-    return [{ name, error: reason(error) }];
+    yield { name, error: reason(error) };
   }
 }
 
@@ -62,13 +64,13 @@ function run(root: Node, stylesheet: string | Uint8Array): string {
 }
 
 /** Belgenin yazdırılacak hâli. */
-export function render(opened: Pick<Opened, 'root' | 'attachments'>): Page {
-  const own = opened.attachments.find(looksLikeStylesheet);
-  if (!own) return { html: run(opened.root, VIEW), own: false };
+export function render(root: Node): Page {
+  const own = attachments(root).find(looksLikeStylesheet);
+  if (!own) return { html: run(root, VIEW), own: false };
   try {
-    return { html: run(opened.root, own.bytes), own: true };
+    return { html: run(root, own.bytes), own: true };
   } catch (error) {
-    return { html: run(opened.root, VIEW), own: false, problem: reason(error) };
+    return { html: run(root, VIEW), own: false, problem: reason(error) };
   }
 }
 
@@ -84,9 +86,9 @@ export function signedByOther({ invoice, signatures }: Pick<Opened, 'invoice' | 
 }
 
 /** Birden çok belgede yinelenen ETTN ve fatura numaraları. */
-export function repeats(list: Opened[]): Map<Opened, Finding> {
-  const out = new Map<Opened, Finding>();
-  const check = (what: string, key: (opened: Opened) => string) => {
+export function repeats<Kind extends Pick<Opened, 'name' | 'invoice'>>(list: Kind[]): Map<Kind, Finding> {
+  const out = new Map<Kind, Finding>();
+  const check = (what: string, key: (opened: Kind) => string) => {
     for (const [value, same] of Map.groupBy(list, key)) {
       if (!value || same.length < 2) continue;
       for (const opened of same) {

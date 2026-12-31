@@ -1,0 +1,106 @@
+# suret
+
+e-Fatura, e-Arşiv ve e-İrsaliye XML'ini tarayıcıda açar. Tutarları, VKN ve TCKN'yi, IBAN'ı ve elektronik imzayı denetler. TypeScript ile yazıldı, bağımlılığı yok, dosya bilgisayardan çıkmaz.
+
+**[Tarayıcıda aç](https://osmantugraseker35-lab.github.io/suret/)**
+
+![IBAN'ı imzadan sonra değiştirilmiş örnek fatura](docs/sayfa.png)
+
+e-Fatura bir XML dosyasıdır, kâğıt hâli içine gömülü bir XSLT şablonuyla çizilir. Eskiden XML'i tarayıcıda açmak yetiyordu. [Chrome XSLT desteğini kaldırdı](https://developer.chrome.com/docs/web-platform/deprecating-xslt), Chrome 159'da `XSLTProcessor` yok. suret'in içinde bu iş için yazılmış bir XSLT 1.0 motoru var, faturayı kendi şablonuyla gösterir. Şablon yoksa ya da çalışmazsa kendi görünümünü kullanır.
+
+## Neye bakıyor
+
+- **Hesap.** Miktar × fiyat, iskonto, vergi, tevkifat, satırların toplamı, ödenecek tutar, nottaki yazıyla tutar. GİB'in örneklerinde aynı toplamı ayrı yollardan kuran faturalar var (mal hizmet toplamına iskontosuz tutarı yazmak gibi), bunlar hata sayılmaz.
+- **Kimlik.** VKN, TCKN ve IBAN'ın sağlama haneleri, fatura numarası, ETTN, tarihe göre KDV oranı. Birden çok dosya açılınca yinelenen ETTN ve numaralar.
+- **İmza.** Belgenin özeti, imza değeri, sertifikanın imza anında geçerli olup olmadığı. İmzadan sonra IBAN'ın tek hanesi değişse görünür. İmzanın dışında bırakılmış ya da içine sonradan konmuş öğe varsa söylenir.
+
+Zip ve GİB zarfı içindekiler de açılır. Çok dosyada liste çıkar, CSV olarak indirilir. 80 MB'lık bir zip'teki 1.000 fatura 3 saniyede listeleniyor.
+
+## Komut satırı
+
+Node 24 ya da yenisi gerekir.
+
+```
+npm install -g github:osmantugraseker35-lab/suret
+
+suret fatura.xml              sorunları yazar
+suret ocak/ subat.zip         klasör ve zip
+suret ocak/ --html cikti/     görünümleri HTML olarak yazar
+suret ocak/ --json
+```
+
+```
+$ suret hatali.xml
+hatali.xml
+  Fatura ORN2026000000002, ÖRNEK DEĞİRMEN GIDA SAN. VE TİC. LTD. ŞTİ., 9.881,40 TRY
+  imza   imzasız
+  hata   Alıcı: TCKN 10000000147 geçerli değil, son hanesi tutmuyor
+  hata   IBAN: TR330006100519784657841326 geçerli değil, ödeme yapmadan önce satıcıya sorun
+  hata   1. satır: tutar 8.700,00 yazılmış, hesaba göre 7.250,00
+  ...
+```
+
+Çıkış kodu sorun yoksa 0, hata varsa ya da imza geçersizse 1, açılamayan dosya varsa 2.
+
+Kütüphane olarak:
+
+```ts
+import { inspect, parse, render, signatures, transform } from 'suret';
+
+const root = parse(await readFile('fatura.xml'));
+inspect(root).findings; // [{ level: 'hata', place: 'IBAN', text: '...' }]
+(await signatures(root)).every(({ valid }) => valid);
+render(root).html;
+
+transform(xslt, xml).text; // herhangi bir XSLT 1.0 şablonu
+```
+
+## Ölçümler
+
+XSLT motoru libxslt ile, kanonik biçim (C14N) libxml2 ile karşılaştırılıyor. Chrome'un kaldırdığı motor da libxslt'ydi.
+
+| | karşılaştırılan | farklı |
+|---|---|---|
+| GİB'in örnek faturaları, 12 ayrı şablon | 91 | 0 |
+| Açık kaynak depolardan 15 şablon, ikişer faturayla | 30 | 0 |
+| Rastgele XPath ifadesi | 34.500 | 0 |
+| Rastgele şablon ve belge | 34.500 | 1 |
+| Rastgele belgenin kanonik biçimi | 25.500 | 0 |
+
+Farklı çıkan şablon çok büyük bir sayının uzunluğunu soruyordu: libxslt onu üslü yazıyor, belirtim üslü yazılmaz diyor. Üretici artık böyle sayılardan kaçınıyor. libxml2 ve libxslt'nin belirtimden ayrıldığı birkaç yer daha var, onlar da üretilmiyor:
+
+- `format-number(1.005, '0.00')` libxslt'de 1.00, suret'te 1.01. suret sayının yazılan hâline bakar, kuruş yuvarlaması ikili gösterime takılmaz.
+- `*//x` örüntüsü libxslt'de belgenin kök öğesiyle de eşleşir.
+- `//..` ve öznitelikten başlayan `following` libxml2'de bazı düğümleri atlar.
+
+İmza doğrulaması [signxml](https://github.com/XML-Security/signxml) ile atılmış RSA ve ECDSA imzalarla sınandı: 1.419 imzalı belgenin hepsi geçerli bulundu, tek yeri bozulmuş 2.838 kopyanın hepsi yakalandı.
+
+GİB'in yayımladığı imzalı örneklerin çoğunda belge özeti tutmuyor, libxml2 ile hesaplayınca da tutmuyor. O örnekler imzalandıktan sonra elle düzeltilmiş görünüyor.
+
+## Güvenlik
+
+Faturanın şablonu ve içindeki betik başkasının kodudur. Karekodu çizen betik çalışsın diye kapatılmaz, ama ayrı bir kökende, ağ bağlantısı kapalı bir çerçevede çalışır: sayfaya, öteki faturalara ve internete erişemez. Sayfanın kendisi de Content-Security-Policy ile yalnızca kendi dosyalarını yükleyebilir.
+
+## Sınırlar
+
+- Sertifikayı verenin güvenilirliğine ve iptal listelerine bakılmaz. "Geçerli" demek, belge o sertifikayla imzalanmış ve sonra değişmemiş demektir.
+- VKN'nin gerçekten o firmaya ait olduğu, faturanın GİB'e ulaşıp ulaşmadığı bilinemez.
+- GİB'in şema ve schematron kurallarının tamamı değil, yukarıda sayılanlar denetlenir.
+- XSLT 2.0 şablonları çalışmaz. Dış DTD ve `xsl:import` ile ağdan çağrılan dosyalar yüklenmez.
+
+## Geliştirme
+
+```
+npm install
+npm test
+npm run sayfa -- --izle                      deneme sayfası, localhost:5210
+
+uv run karsilastir/rastgele.py 3000 1        libxslt ile, 1. tohumdan başlayarak
+uv run karsilastir/kanonik.py 3000 1
+uv run karsilastir/imza.py 300 1
+uv run karsilastir/dosyalar.py sablonlar/ fatura.xml
+```
+
+`ornek/` altındaki faturalar uydurmadır, `ornek/uret.py` üretir.
+
+MIT lisanslı.

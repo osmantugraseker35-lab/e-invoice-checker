@@ -72,13 +72,13 @@ test('XPath dönüşümüyle dışarıda bırakılan öğe söylenir', async () 
 test('imzasız belge, başkasının imzası, zarf', async () => {
   const bytes = (text: string) => new TextEncoder().encode(text);
   const unsigned = SOUND.replace(/<ds:Signature[\s\S]*<\/ds:Signature>/, '');
-  const [plain] = await open('a.xml', bytes(unsigned));
+  const [plain] = await Array.fromAsync(open('a.xml', bytes(unsigned)));
   assert.ok(plain && !('error' in plain));
   assert.equal(verdict(plain), 'imzasız');
 
   const bare = SOUND.replace(/<\?xml[^>]*\?>/, '');
   const envelope = `<sh:StandardBusinessDocument xmlns:sh="urn:sh" xmlns="urn:baska" xmlns:z="urn:z"><sh:Header/><Elements><ElementList>${bare}</ElementList></Elements></sh:StandardBusinessDocument>`;
-  const [inside] = await open('zarf.xml', bytes(envelope));
+  const [inside] = await Array.fromAsync(open('zarf.xml', bytes(envelope)));
   assert.ok(inside && !('error' in inside));
   assert.equal(verdict(inside), 'geçerli');
   assert.equal(signedByOther(inside), undefined);
@@ -86,13 +86,11 @@ test('imzasız belge, başkasının imzası, zarf', async () => {
   assert.match(signedByOther(inside) ?? '', /^imza satıcının değil, ÖRNEK DEĞİRMEN .* \(1234567890\) adına$/);
 });
 
-test('görünüm belgenin kendi şablonundan, bozuksa bizimkinden', async () => {
-  const [sound] = await open('a.xml', new TextEncoder().encode(SOUND));
-  assert.ok(sound && !('error' in sound));
-  const page = render(sound);
+test('görünüm belgenin kendi şablonundan, bozuksa bizimkinden', () => {
+  const page = render(parse(SOUND));
   assert.equal(page.own, true);
   assert.match(page.html, /8\.569,64 TL/);
-  const broken = render({ root: sound.root, attachments: [{ name: 'x.xslt', mime: '', bytes: new TextEncoder().encode('<a/') }] });
+  const broken = render(parse(SOUND.replace(/(<cbc:EmbeddedDocumentBinaryObject[^>]*>)[^<]*/, '$1PGEv')));
   assert.equal(broken.own, false);
   assert.ok(broken.problem);
   assert.match(broken.html, /8\.569,64 TL/);

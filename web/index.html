@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Fatura çerçevesi bu kuralları devralır, içindeki betik dışarıya bağlanamaz. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'" />
+    <title>suret: e-Fatura XML'ini açar, hesabını ve imzasını denetler</title>
+    <meta name="description" content="e-Fatura ve e-Arşiv XML'ini tarayıcıda gösterir. Tutarları, VKN'yi, IBAN'ı ve elektronik imzayı denetler. Dosya bilgisayardan çıkmaz." />
+    <meta name="theme-color" content="#f7dde1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1936" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23f3a9b5' d='M9 7h20v24H9z'/><path fill='%23fff' stroke='%232a2873' stroke-width='2' d='M4 2h20v24H4z'/><path stroke='%232a2873' stroke-width='2' d='M8 9h12M8 14h12M14 20h6'/></svg>" />
+    <link rel="stylesheet" href="sayfa.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>suret</h1>
+        <p>e-Fatura XML'ini açar, hesabını ve imzasını denetler. Dosya bilgisayarınızdan çıkmaz.</p>
+        <div class="ac">
+          <button type="button" id="sec">Fatura aç</button>
+          <input type="file" id="dosya" accept=".xml,.zip,text/xml,application/xml,application/zip" multiple hidden />
+          <span>XML ya da zip, birden çok da olur. Sayfaya sürükleyip bırakabilirsiniz.</span>
+        </div>
+      </div>
+      <div class="ornekler" role="group" aria-labelledby="ornek-adi">
+        <span id="ornek-adi">Örnek:</span>
+        <button type="button" data-ornek="fatura">sağlam</button>
+        <button type="button" data-ornek="oynanmis">IBAN'ı değiştirilmiş</button>
+        <button type="button" data-ornek="hatali">hesabı tutmayan</button>
+      </div>
+    </header>
+    <p id="durum" role="status"></p>
+    <section id="liste" hidden>
+      <div class="baslik">
+        <h2 id="liste-adi"></h2>
+        <button type="button" id="csv">Listeyi CSV indir</button>
+      </div>
+      <div class="kaydir" tabindex="0" role="region" aria-labelledby="liste-adi">
+        <table>
+          <thead><tr><th>No</th><th>Satıcı</th><th>Tarih</th><th class="sayi">Ödenecek</th><th>İmza</th><th>Denetim</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+    <main id="belge" hidden>
+      <section class="suret" aria-labelledby="belge-adi">
+        <h2 id="belge-adi"></h2>
+        <p id="kase"></p>
+        <div id="imza"></div>
+        <h3>Hesap ve kimlik</h3>
+        <ul id="bulgular"></ul>
+        <div id="ekler"></div>
+        <div class="isler">
+          <button type="button" id="yazdir">Yazdır</button>
+          <button type="button" id="html">HTML indir</button>
+        </div>
+      </section>
+      <section class="asil" aria-label="Fatura">
+        <p id="gorunum" hidden></p>
+        <div id="kagit"></div>
+      </section>
+    </main>
+    <footer><a href="https://github.com/osmantugraseker35-lab/suret">Kaynak kodu ve komut satırı sürümü</a></footer>
+    <script type="module" src="sayfa.js"></script>
+  </body>
+</html>
