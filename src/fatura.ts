@@ -52,6 +52,8 @@ const number = (node: Node | undefined, path: string): number | undefined => {
 
 const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance + 1e-6 * Math.max(1, Math.abs(a) * 1e-6);
 const sum = (list: (number | undefined)[]) => list.reduce<number>((total, value) => total + (value ?? 0), 0);
+const rate = new Intl.NumberFormat('tr', { maximumFractionDigits: 8, useGrouping: false });
+const isCharge = (node: Node) => ['true', '1'].includes(text(node, 'ChargeIndicator'));
 const money = new Intl.NumberFormat('tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function validVkn(id: string): boolean {
@@ -179,6 +181,39 @@ export function inspect(root: Node, now = new Date()): Invoice {
     if (/^\s*TR/i.test(iban) && !validIban(iban)) say('hata', 'IBAN', `${iban} geçerli değil, ödeme yapmadan önce satıcıya sorun`);
   }
 
+  function percentage(place: string, base: number | undefined, percent: number, amount: number | undefined, estimate?: number) {
+    const basis = base ?? estimate;
+    if (amount === undefined || basis === undefined || ![amount, basis, percent].every(Number.isFinite)) {
+      say('uyarı', place, 'oran denetlenemedi, matrah veya tutar eksik ya da okunamıyor');
+      return;
+    }
+    const expected = basis * percent / 100;
+    if (near(amount, expected, 0.011)) {
+      if (base === undefined) say('bilgi', place, 'matrah yazılmamış, tutar üzerinden yaklaşık kontrol edildi');
+      return;
+    }
+    const effective = basis === 0 ? 'sıfır matrahta oran hesaplanamaz' : 'tutarın karşılığı %' + rate.format(amount / basis * 100);
+    const diff = amount - expected;
+    const prefix = base === undefined ? 'matrah yok, ' + show(basis) + ' esas alınırsa ' : '';
+    say(base === undefined ? 'uyarı' : 'hata', place,
+      prefix + 'yazılı oran %' + rate.format(percent) + ', ' + effective + '. Beklenen ' + show(expected) +
+      ', yazılan ' + show(amount) + ', fark ' + show(Math.abs(diff)) + (diff > 0 ? ' fazla' : ' eksik'));
+  }
+
+  function adjustments(parent: Node | undefined, place: string, estimate?: number) {
+    const entries = all(parent,'AllowanceCharge');
+    for (const [index, entry] of entries.entries()) {
+      const label = place + ', ' + (index+1) + '. ' + (isCharge(entry) ? 'ek ücret' : 'iskonto');
+      const factor = number(entry,'MultiplierFactorNumeric');
+      const amount = number(entry,'Amount');
+      const base = number(entry,'BaseAmount');
+      if (factor !== undefined) percentage(label, base, factor * 100, amount, entries.length === 1 ? estimate : undefined);
+      else if (at(entry,'MultiplierFactorNumeric')) say('uyarı',label,'oran okunamıyor');
+      else if (amount === undefined) say('uyarı',label,'tutar eksik veya okunamıyor');
+      for (const tax of all(entry,'TaxTotal')) taxed(label,tax,0,'',amount);
+    }
+  }
+
   // Satırlar
   const strange = new Set<number>();
   lines.forEach((line, index) => {
@@ -186,11 +221,17 @@ export function inspect(root: Node, now = new Date()): Invoice {
     const net = number(line, 'LineExtensionAmount');
     const quantity = number(line, 'InvoicedQuantity') ?? number(line, 'CreditedQuantity');
     const price = number(line, 'Price/PriceAmount');
-    if (quantity !== undefined && price !== undefined) {
-      const gross = (quantity * price) / (number(line, 'Price/BaseQuantity') || 1);
+    const unit = number(line, 'Price/BaseQuantity') ?? 1;
+    if (!unit) say('hata',place,'fiyatın esas alındığı miktar sıfır');
+    const gross = quantity !== undefined && price !== undefined && unit ? quantity * price / unit : undefined;
+    adjustments(line,place,gross);
+    adjustments(at(line,'Price'),place + ', birim fiyat');
+    if (gross !== undefined) {
       equal(place, 'tutar', net, gross + changes(line), 0.011);
     }
-    for (const total of all(line, 'TaxTotal')) taxed(place, total, withheld(line));
+    const taxesHere = all(line, 'TaxTotal');
+    for (const total of taxesHere) taxed(place, total, withheld(line), '', taxesHere.length === 1 ? net : undefined);
+    for (const total of all(line, 'WithholdingTaxTotal')) taxed(place, total, 0, 'Tevkifat');
   });
   const count = number(body, 'LineCountNumeric');
   if (count !== undefined && lines.length && count !== lines.length) say('uyarı', 'Satırlar', `${count} satır yazılmış, ${lines.length} satır var`);
@@ -199,12 +240,26 @@ export function inspect(root: Node, now = new Date()): Invoice {
   function withheld(node: Node | undefined): number {
     return sum(all(node, 'WithholdingTaxTotal').map((total) => number(total, 'TaxAmount')));
   }
-  function taxed(place: string, total: Node, held: number, kind = '') {
+  function taxed(place: string, total: Node, held: number, kind = '', estimate?: number) {
     const list = taxes(total);
     for (const { name, base, amount, percent, code, node } of list) {
-      const label = `${place}${place ? ', ' : ''}${kind || name}${percent === undefined ? '' : ` %${percent}`}`;
+      const label = [place, kind, name || (kind ? '' : 'Vergi')].filter(Boolean).join(', ');
       // Tevkifat iadesinde matrah ve vergi, iade edilen tevkifatın payıdır.
-      if (base !== undefined && percent !== undefined && !/TEVKIFATIADE/.test(invoice.type)) equal(label, 'vergi', amount, (base * percent) / 100, 0.011);
+      const category = number(node,'TaxCategory/Percent');
+      if (category !== undefined && percent !== category) say('hata',label,'vergi ve kategori oranları farklı');
+      const unitPrice = number(node,'PerUnitAmount');
+      const units = number(node,'BaseUnitMeasure');
+      if (unitPrice !== undefined || units !== undefined) {
+        if (units === undefined || unitPrice === undefined || amount === undefined) say('uyarı',label,'birim başına vergi hesabı eksik');
+        else if (!percent) equal(label,'birim başına vergi toplamı', amount, units * unitPrice, 0.011);
+        else say('uyarı',label,'birim başına vergi ve yüzde birlikte, hesap ayrıca kontrol edilmeli');
+      } else if (percent !== undefined && !/TEVKIFATIADE/.test(invoice.type)) {
+        const simple = list.length === 1 && !/OZELMATRAH/.test(invoice.type);
+        percentage(label,base,percent,amount,simple ? estimate : undefined);
+        if (simple && base !== undefined && estimate !== undefined && !near(base,estimate,0.011) && amount !== undefined && estimate && near(amount,base * percent / 100,0.011)) {
+          say('uyarı',label,'matrah ' + show(base) + ', net tutar ' + show(estimate) + '. Net tutara göre oran %' + rate.format(amount / estimate * 100) + '. Matrah farkını kontrol edin');
+        }
+      } else if (percent === undefined && (at(node,'Percent') || at(node,'TaxCategory/Percent'))) say('uyarı',label,'vergi oranı okunamıyor');
       if (code !== '0015' || kind || percent === undefined) continue;
       const old = date < '2023-07-10';
       if (!(old ? [0, 1, 8, 18] : [0, 1, 10, 20]).includes(percent) && !/IADE/.test(invoice.type) && !strange.has(percent)) {
@@ -217,14 +272,15 @@ export function inspect(root: Node, now = new Date()): Invoice {
   }
   /** İskontolar eksi, artırımlar artı. */
   function changes(node: Node | undefined): number {
-    return sum(all(node, 'AllowanceCharge').map((found) => (text(found, 'ChargeIndicator') === 'true' ? 1 : -1) * (number(found, 'Amount') ?? 0)));
+    return sum(all(node, 'AllowanceCharge').map((found) => (isCharge(found) ? 1 : -1) * (number(found, 'Amount') ?? 0)));
   }
   /** İhracatta mal bedeline eklenen navlun ve sigorta. */
   function freight(node: Node | undefined): number {
     return sum((node?.children ?? []).map((child) => (/^(?:InsuranceValueAmount|DeclaredForCarriageValueAmount)$/.test(child.local) ? Number(child.text) || 0 : freight(child))));
   }
   const totalsOf = all(body, 'TaxTotal');
-  for (const total of totalsOf) taxed('', total, withheld(body));
+  adjustments(body,'Belge',number(totals,'LineExtensionAmount'));
+  for (const total of totalsOf) taxed('', total, withheld(body), '', totalsOf.length === 1 ? number(totals,'TaxExclusiveAmount') : undefined);
   const held = all(body, 'WithholdingTaxTotal');
   for (const total of held) taxed('', total, 0, 'Tevkifat');
 
@@ -247,6 +303,14 @@ export function inspect(root: Node, now = new Date()): Invoice {
     }
   }
 
+  const lineHolds = lines.flatMap(line => all(line,'WithholdingTaxTotal'));
+  if (lineHolds.length && lineHolds.every(item => number(item,'TaxAmount') !== undefined)) {
+    const subtotal = sum(lineHolds.map(item => number(item,'TaxAmount')));
+    if (!near(subtotal,withheld(body),0.006 * lineHolds.length + 0.005)) {
+      say('hata','Tevkifat','belge toplamında ' + show(withheld(body)) + ', satırların toplamı ' + show(subtotal));
+    }
+  }
+
   // Toplamlar
   if (totals && lines.length) {
     const nets = sum(lines.map((line) => number(line, 'LineExtensionAmount')));
@@ -260,6 +324,13 @@ export function inspect(root: Node, now = new Date()): Invoice {
     }
     // Belge iskontosu vergiden önce düşülür, komisyoncu faturasındaki masraflar ise ödenecek tutardan.
     const extra = changes(body);
+    const entries = all(body,'AllowanceCharge');
+    for (const charge of [false,true]) {
+      const group = entries.filter(item => isCharge(item) === charge);
+      if (group.length) equal(place,charge ? 'ek ücret toplamı' : 'iskonto toplamı',
+        number(totals,charge ? 'ChargeTotalAmount' : 'AllowanceTotalAmount'),
+        sum(group.map(entry => number(entry,'Amount'))),0.006 * group.length + 0.005);
+    }
     const before = number(totals, 'TaxExclusiveAmount');
     equal(place, 'vergisiz tutar', before, nets + extra, slack, [nets, nets + extra + freight(body)]);
     const net = before ?? nets + extra;
@@ -316,7 +387,7 @@ export function items(root: Node): Item[] {
   return ['InvoiceLine', 'CreditNoteLine', 'DespatchLine'].flatMap((name) => all(body, name)).map((line) => {
     const amount = ['InvoicedQuantity', 'CreditedQuantity', 'DeliveredQuantity'].find((path) => at(line, path)) ?? 'InvoicedQuantity';
     const vats = all(line, 'TaxTotal').flatMap(taxes).filter(({ code }) => code === '0015');
-    const cuts = all(line, 'AllowanceCharge').filter((node) => text(node, 'ChargeIndicator') !== 'true');
+    const cuts = all(line, 'AllowanceCharge').filter((node) => !isCharge(node));
     return {
       code: ['SellersItemIdentification', 'BuyersItemIdentification', 'ManufacturersItemIdentification'].map((path) => text(line, `Item/${path}/ID`)).find(Boolean) ?? '',
       name: text(line, 'Item/Name'),

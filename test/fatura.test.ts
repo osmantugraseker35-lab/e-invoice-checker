@@ -44,8 +44,8 @@ test('hatalı örnekteki her hata bir kez söylenir', () => {
     'hata Alıcı: TCKN 10000000147 geçerli değil, son hanesi tutmuyor',
     'hata IBAN: TR330006100519784657841326 geçerli değil, ödeme yapmadan önce satıcıya sorun',
     'hata 1. satır: tutar 8.700,00 yazılmış, hesaba göre 7.250,00',
-    'hata 2. satır, KDV %18: vergi 182,40 yazılmış, hesaba göre 164,16',
-    'hata KDV %18: vergi 182,40 yazılmış, hesaba göre 164,16',
+    'hata 2. satır, KDV: yazılı oran %18, tutarın karşılığı %20. Beklenen 164,16, yazılan 182,40, fark 18,24 fazla',
+    'hata KDV: yazılı oran %18, tutarın karşılığı %20. Beklenen 164,16, yazılan 182,40, fark 18,24 fazla',
     "uyarı KDV %18: 10 Temmuz 2023'ten beri KDV oranları %1, %10 ve %20",
   ]);
 });
@@ -95,4 +95,44 @@ test('yazıyla tutar', () => {
   assert.equal(amountInWords('Yalnız ONMİLYONÜÇ TL'), 10000003);
   assert.equal(amountInWords('Yalnız perakende satış içindir'), undefined);
   assert.equal(amountInWords('30 gün içinde ödenmelidir'), undefined);
+});
+
+test('KDV ve diğer vergilerde görünen, uygulanan oran ve para farkı', () => {
+  for (const [code,name] of [['0015','KDV'],['0071','ÖTV'],['4080','ÖİV'],['9999','Diğer']]) {
+    const result = look(`<Invoice><TaxTotal><TaxAmount>210</TaxAmount><TaxSubtotal>
+      <TaxableAmount>1000</TaxableAmount><TaxAmount>210</TaxAmount><Percent>20</Percent>
+      <TaxCategory><TaxScheme><TaxTypeCode>${code}</TaxTypeCode><Name>${name}</Name></TaxScheme></TaxCategory>
+      </TaxSubtotal></TaxTotal></Invoice>`);
+    assert.ok(result.includes(`hata ${name}: yazılı oran %20, tutarın karşılığı %21. Beklenen 200,00, yazılan 210,00, fark 10,00 fazla`));
+  }
+});
+
+test('satır tevkifatı, kategori oranı ve eksik kesinti', () => {
+  const result = look(`<Invoice><InvoiceLine><WithholdingTaxTotal><TaxAmount>90</TaxAmount>
+    <TaxSubtotal><TaxableAmount>200</TaxableAmount><TaxAmount>90</TaxAmount><TaxCategory><Percent>50</Percent></TaxCategory></TaxSubtotal>
+    </WithholdingTaxTotal></InvoiceLine></Invoice>`);
+  assert.ok(result.some(x => x.includes('1. satır, Tevkifat: yazılı oran %50, tutarın karşılığı %45') && x.endsWith('10,00 eksik')));
+});
+
+test('ek ücret ve iskonto, belge ve satır düzeyinde tutarlar', () => {
+  for (const charge of ['false','true','1']) {
+    const item = `<AllowanceCharge><ChargeIndicator>${charge}</ChargeIndicator><MultiplierFactorNumeric>0.025</MultiplierFactorNumeric>
+      <BaseAmount>2000</BaseAmount><Amount>60</Amount></AllowanceCharge>`;
+    const results = look(`<Invoice>${item}<InvoiceLine>${item}</InvoiceLine></Invoice>`);
+    assert.equal(results.filter(x=>x.includes((charge === 'false' ? 'iskonto' : 'ek ücret') + ': yazılı oran %2,5, tutarın karşılığı %3')).length,2);
+  }
+});
+
+test('matrah eksik veya sıfır, birim başına vergi, farklı matrah', () => {
+  const check = (content:string) => look(`<Invoice><InvoiceLine><LineExtensionAmount>100</LineExtensionAmount>
+    <TaxTotal><TaxSubtotal>${content}</TaxSubtotal></TaxTotal></InvoiceLine></Invoice>`).join(' ');
+  assert.match(check('<TaxAmount>21</TaxAmount><Percent>20</Percent>'), /matrah yok.*%21/);
+  assert.match(check('<TaxableAmount>0</TaxableAmount><TaxAmount>3</TaxAmount><Percent>20</Percent>'), /sıfır matrahta/);
+  assert.match(check('<BaseUnitMeasure>3</BaseUnitMeasure><PerUnitAmount>2</PerUnitAmount><TaxAmount>7</TaxAmount>'), /hesaba göre 6,00/);
+  assert.match(check('<TaxableAmount>105</TaxableAmount><TaxAmount>21</TaxAmount><Percent>20</Percent>'), /Net tutara göre oran %21/);
+});
+
+test('satır tevkifatı belge toplamına yansıtılmalı', () => {
+  const rows = look('<Invoice><InvoiceLine><WithholdingTaxTotal><TaxAmount>27</TaxAmount></WithholdingTaxTotal></InvoiceLine></Invoice>');
+  assert.ok(rows.includes('hata Tevkifat: belge toplamında 0,00, satırların toplamı 27,00'));
 });

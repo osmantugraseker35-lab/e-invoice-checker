@@ -94,7 +94,7 @@ function show(row: Row): void {
       return item;
     }),
   );
-  if (!found.length) find('bulgular').append(make('li', 'Satırlar, vergiler, toplamlar ve kimlik numaraları tutuyor.'));
+  if (!found.length) find('bulgular').append(make('li', 'Denetlenebilen kalemlerde tutarsızlık bulunmadı.'));
 
   find('ekler').replaceChildren();
   find('gorunum').hidden = true;

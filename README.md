@@ -85,6 +85,12 @@ Faturanın şablonu ve içindeki betik başkasının kodudur. Karekodu çizen be
 
 Okuma, denetim ve çizim süre sınırıyla ayrı bir iş parçacığında yapılır. Bitmeyen bir şablon ya da imzaya konmuş ağır bir XPath sayfayı kilitlemez, 15 saniye sonra bırakılır.
 
+## Yazılan ve uygulanan oranlar
+
+Suret satır ve belge düzeyindeki vergileri, tevkifatları, iskontoları ve ek ücretleri denetler. Örneğin 1.000 TL matrahta %20 yazıp 210 TL hesaplanmışsa karşılığı %21, beklenen 200 TL ve fark 10 TL fazla olarak gösterilir. Fark o kaleme aittir. Satır ve belge uyarılarını birbirine eklemeyin.
+
+İskonto ve ek ücret çarpanı 0,05 ise oran %5 kabul edilir. Birim başına sabit vergi için miktar ile birim tutar çarpılır. Kuruş yuvarlamaları için 0,011 tolerans kullanılır. Matrah eksikse basit işlemlerde net tutar üzerinden tahmin belirtilir. Birleşik vergiler, özel matrah ve tevkifat iadesi ayrıca incelenmelidir. Bu kontrol XML içindeki aritmetik uyumu gösterir. Ürün için hangi oranın kanunen uygulanacağını belirlemez.
+
 ## Tarayıcıda sertifika denetimi
 
 İmzalı belgeyi açın. **Sertifika denetimi** bölümünde bağımsız olarak doğruladığınız güvenilir kök sertifikayı, gerekirse ara sertifikaları ve zincirin güncel iptal listelerini (SİL / CRL) seçin. DER ve PEM dosyaları kabul edilir. Faturadan gelen sertifikalar yalnızca ara sertifika adayıdır. Kök ve liste seçimi aynı sekmede açtığınız sonraki belgeler için de kullanılır.
