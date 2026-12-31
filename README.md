@@ -2,6 +2,8 @@
 
 e-Fatura, e-Arşiv ve e-İrsaliye XML'ini tarayıcıda açar. Tutarları, VKN ve TCKN'yi, IBAN'ı ve elektronik imzayı denetler. TypeScript ile yazıldı, bağımlılığı yok, dosya bilgisayardan çıkmaz.
 
+*[English summary below](#english)*
+
 **[Tarayıcıda aç](https://osmantugraseker35-lab.github.io/suret/)**
 
 ![IBAN'ı imzadan sonra değiştirilmiş örnek fatura](docs/sayfa.png)
@@ -89,6 +91,10 @@ Okuma, denetim ve çizim süre sınırıyla ayrı bir iş parçacığında yapı
 - VKN'nin gerçekten o firmaya ait olduğu, faturanın GİB'e ulaşıp ulaşmadığı bilinemez.
 - GİB'in şema ve schematron kurallarının tamamı değil, yukarıda sayılanlar denetlenir.
 - XSLT 2.0 şablonları çalışmaz. Dış DTD ve `xsl:import` ile ağdan çağrılan dosyalar yüklenmez.
+
+## English
+
+Opens Turkish e-invoice files (UBL-TR XML) in the browser, renders them with their embedded XSLT, and checks totals, tax numbers, IBAN and the XAdES signature. Several invoices can be exported to Excel. Nothing is uploaded. The XSLT 1.0 engine is written from scratch because Chrome dropped its own.
 
 ## Geliştirme
 
