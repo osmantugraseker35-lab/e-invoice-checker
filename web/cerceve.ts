@@ -10,7 +10,30 @@ const INSIDE = `<script>(() => {
   const say = () => parent.postMessage({ en: root.scrollWidth, boy: Math.max(root.scrollHeight, root.getBoundingClientRect().height) }, '*');
   new ResizeObserver(say).observe(root);
   addEventListener('load', say);
-  addEventListener('message', ({ source, data }) => { if (source === parent && data === 'yazdir') print(); });
+  const ours = document.currentScript;
+  // Betiğin çizdiği karekod da kayda girsin diye çizim yüzeyleri resme çevrilir.
+  const snapshot = () => {
+    const copy = root.cloneNode(true);
+    const drawn = root.querySelectorAll('canvas');
+    copy.querySelectorAll('canvas').forEach((blank, at) => {
+      try {
+        const image = document.createElement('img');
+        for (const { name, value } of blank.attributes) image.setAttribute(name, value);
+        image.width = drawn[at].width;
+        image.height = drawn[at].height;
+        image.src = drawn[at].toDataURL();
+        blank.replaceWith(image);
+      } catch {}
+    });
+    for (const script of copy.querySelectorAll('script')) script.remove();
+    return copy.outerHTML;
+  };
+  addEventListener('message', ({ source, data }) => {
+    if (source !== parent) return;
+    if (data === 'yazdir') print();
+    if (data === 'kaydet') parent.postMessage({ kayit: snapshot() }, '*');
+  });
+  ours.remove();
 })()</script>`;
 
 export class Frame {
@@ -18,12 +41,14 @@ export class Frame {
   #frame: HTMLIFrameElement | undefined;
   #width = PAPER;
   #height = 0;
+  #saved: ((html: string) => void) | undefined;
 
   constructor(place: HTMLElement) {
     this.#place = place;
     addEventListener('message', ({ source, data }) => {
       if (!this.#frame || source !== this.#frame.contentWindow) return;
-      const { en, boy } = data as { en?: unknown; boy?: unknown };
+      const { en, boy, kayit } = data as { en?: unknown; boy?: unknown; kayit?: unknown };
+      if (typeof kayit === 'string') this.#saved?.(kayit);
       if (typeof en !== 'number' || typeof boy !== 'number') return;
       this.#width = Math.max(this.#width, Math.min(en, 4000));
       this.#height = Math.max(this.#height, Math.min(boy, 200_000));
@@ -58,6 +83,21 @@ export class Frame {
   clear(): void {
     this.#frame?.remove();
     this.#frame = undefined;
+  }
+
+  /** Çerçevede çizilmiş hâl. Faturanın betiği yanıtı engellerse boş döner. */
+  snapshot(): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      if (!this.#frame?.contentWindow) return resolve(undefined);
+      const finish = (html?: string) => {
+        clearTimeout(timer);
+        this.#saved = undefined;
+        resolve(html);
+      };
+      const timer = setTimeout(finish, 2000);
+      this.#saved = finish;
+      this.#frame.contentWindow.postMessage('kaydet', '*');
+    });
   }
 
   print(): void {

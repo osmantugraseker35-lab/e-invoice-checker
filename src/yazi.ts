@@ -29,7 +29,7 @@ const plain = (text: string) =>
   text
     .toLocaleLowerCase('tr')
     .normalize('NFD')
-    .replace(/[^a-zı]/g, '')
+    .replace(/[^a-z0-9ı]/g, '')
     .replaceAll('ı', 'i');
 
 const NUMBERS = WORDS.map(([word, value]) => [plain(word), value] as const).sort(([a], [b]) => b.length - a.length);
@@ -63,7 +63,11 @@ export function amountInWords(note: string): number | undefined {
   if (!whole) return undefined;
   const unit = /^(?:turklirasi(?:dir)?|lira|tl|try|usd|eur|euro|avro|dolar|abddolari|amerikandolari|sterlin|gbp)/.exec(whole[1]);
   if (!unit) return undefined;
-  const part = take(whole[1].slice(unit[0].length));
+  const rest = whole[1].slice(unit[0].length);
+  // Kuruş rakamla da yazılıyor: "Yüz TL 50 Kr."
+  const digits = /^(\d{1,2})(?:kurus|krs|kr|cent|sent|penny|peni)/.exec(rest);
+  if (digits) return whole[0] + Number(digits[1]) / 100;
+  const part = take(rest);
   if (!part) return whole[0];
   return /^(?:kurus|krs|kr|cent|sent|penny|peni)/.test(part[1]) && part[0] < 100 ? whole[0] + part[0] / 100 : undefined;
 }

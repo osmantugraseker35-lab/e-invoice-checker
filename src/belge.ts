@@ -75,6 +75,19 @@ export function render(root: Node, template = true): Page {
   }
 }
 
+/**
+ * Saklanacak ya da başkasına verilecek görünüm: betik çalışmaz, dışarıya istek çıkmaz.
+ * Sayfa yenileme etiketi ve ön bağlantı bu kuralın dışında kaldığı için adları değiştirilir.
+ */
+export function inert(html: string): string {
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] ?? '<!DOCTYPE html>';
+  const rest = html
+    .replace(/^\s*<!doctype[^>]*>/i, '')
+    .replace(/http-equiv/gi, 'data-http-equiv')
+    .replace(/<(?=(?:link|base)\b)/gi, '<data-');
+  return `${doctype}<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'">${rest}`;
+}
+
 /** `belirsiz`: imza belgeyle tutuyor ama imzalayanın kimliğine kefil olan bilinen bir sağlayıcı yok ya da sertifikanın o gün geçerli olduğu kanıtlanamıyor. */
 export type Verdict = 'geçerli' | 'belirsiz' | 'geçersiz' | 'imzasız';
 

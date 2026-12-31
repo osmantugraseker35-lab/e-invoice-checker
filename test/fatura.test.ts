@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { inspect, validIban, validTckn, validVkn } from '../src/fatura.ts';
+import { inert, render } from '../src/belge.ts';
+import { attachments, inspect, validIban, validTckn, validVkn } from '../src/fatura.ts';
 import { parse } from '../src/xml.ts';
 import { amountInWords } from '../src/yazi.ts';
 
@@ -135,4 +136,34 @@ test('matrah eksik veya sıfır, birim başına vergi, farklı matrah', () => {
 test('satır tevkifatı belge toplamına yansıtılmalı', () => {
   const rows = look('<Invoice><InvoiceLine><WithholdingTaxTotal><TaxAmount>27</TaxAmount></WithholdingTaxTotal></InvoiceLine></Invoice>');
   assert.ok(rows.includes('hata Tevkifat: belge toplamında 0,00, satırların toplamı 27,00'));
+});
+
+test('satır ve belge iskontosu, ek ücreti birlikte', () => {
+  for (const [charge, field] of [['false', 'AllowanceTotalAmount'], ['true', 'ChargeTotalAmount']]) {
+    const entry = (amount: number) => `<AllowanceCharge><ChargeIndicator>${charge}</ChargeIndicator><Amount>${amount}</Amount></AllowanceCharge>`;
+    const found = (total: number) => look(`<Invoice>${entry(5)}<LegalMonetaryTotal><${field}>${total}</${field}></LegalMonetaryTotal><InvoiceLine>${entry(10)}</InvoiceLine></Invoice>`).filter((text) => /(iskonto|ek ücret) toplamı/.test(text));
+    assert.deepEqual(found(15), []);
+    assert.deepEqual(found(5), []);
+    assert.equal(found(12).length, 1);
+  }
+});
+
+test('bozuk base64 ek faturayı durdurmaz', () => {
+  const root = parse(SOUND.replace(/(<cbc:EmbeddedDocumentBinaryObject[^>]*>)[^<]*/, '$1A'));
+  assert.deepEqual(attachments(root), []);
+  assert.match(render(root).html, /8\.569,64 TL/);
+  assert.ok(inspect(root, NOW).findings.some(({ place, text }) => place === 'Ekler' && /ORN2026000000001\.xslt bozuk/.test(text)));
+});
+
+test('rakamla yazılan kuruş', () => {
+  for (const note of ['Yalnız Yüz TL 50 Kr.', 'Yalnız #YüzTL,50Kr#', 'Yalnız Yüz TL Elli Kr.']) assert.equal(amountInWords(note), 100.5, note);
+  assert.equal(amountInWords('Yalnız Yüz TL 5 Kuruş'), 100.05);
+  assert.equal(amountInWords('Yalnız Yüz TL. 30 gün vadeli'), 100);
+});
+
+test('saklanan görünümde betik çalışmaz, dışarı istek çıkmaz', () => {
+  const html = inert('<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=https://kotu.example"><link rel="dns-prefetch" href="//kotu.example"></head><body><script>fetch(1)</script></body></html>');
+  assert.match(html, /^<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
+  assert.doesNotMatch(html.slice(html.indexOf('form-action')), / http-equiv|<link/i);
+  assert.doesNotMatch(html, /script-src/);
 });

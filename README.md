@@ -97,9 +97,13 @@ Kamu SM'nin yayımladığı 11 listedeki bütün kayıtlar, Python'un cryptograp
 
 Faturanın şablonu ve içindeki betik başkasının kodudur. Karekodu çizen betik çalışsın diye kapatılmaz, ama ayrı bir kökende, ağ bağlantısı kapalı bir çerçevede çalışır: sayfaya, öteki faturalara ve internete erişemez. Sayfanın kendisi de Content-Security-Policy ile yalnızca kendi dosyalarını yükleyebilir.
 
+Saklanan görünümde (HTML indir, `--html`) betik çalışmaz, dışarıya istek çıkmaz. Sayfada betiğin çizdiği karekod resim olarak kaydedilir; komut satırı betik çalıştırmadığı için onu çizemez.
+
 Okuma, denetim ve çizim süre sınırıyla ayrı bir iş parçacığında yapılır. Bitmeyen bir şablon ya da imzaya konmuş ağır bir XPath sayfayı kilitlemez, 15 saniye sonra bırakılır.
 
 ## Yazılan ve uygulanan oranlar
+
+Yazılan KDV oranıyla kesilen tutar tutmuyorsa sayfanın üstünde tek cümleyle söylenir: "%20 KDV yazıyor ama %21 kesilmiş: 10,00 TL fazla". Listede fark tutarı görünür.
 
 Suret satır ve belge düzeyindeki vergileri, tevkifatları, iskontoları ve ek ücretleri denetler. Örneğin 1.000 TL matrahta %20 yazıp 210 TL hesaplanmışsa karşılığı %21, beklenen 200 TL ve fark 10 TL fazla olarak gösterilir. Fark o kaleme aittir. Satır ve belge uyarılarını birbirine eklemeyin.
 

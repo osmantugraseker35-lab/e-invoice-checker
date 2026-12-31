@@ -1,8 +1,8 @@
-import { type Attachment, type Finding, repeats, signedByOther, verdict } from '../src/index.ts';
+import { type Attachment, type Finding, inert, repeats, signedByOther, verdict } from '../src/index.ts';
 import type { Result } from './guven-tip.ts';
 import { Frame } from './cerceve.ts';
 import type { Row } from './isci.ts';
-import { Helper } from './yardimci.ts';
+import { Helper, Helpers } from './yardimci.ts';
 
 const find = <Kind extends HTMLElement>(id: string) => document.getElementById(id) as Kind;
 const picker = find<HTMLInputElement>('dosya');
@@ -18,7 +18,7 @@ const day = (date: string) => date.slice(0, 10).split('-').reverse().join('.');
 
 const STAMP = { geçerli: 'İMZA GEÇERLİ', belirsiz: 'İMZALAYAN BELİRSİZ', geçersiz: 'İMZA GEÇERSİZ', imzasız: 'İMZASIZ' };
 
-const helper = new Helper();
+const helper = new Helpers();
 let rows: Row[] = [];
 let repeated = new Map<Row, Finding>();
 let shown: Row | undefined;
@@ -65,6 +65,9 @@ function show(row: Row): void {
   const { invoice, signatures } = row;
   sheet.hidden = false;
   find('belge-adi').textContent = [invoice.kind || 'Belge', invoice.id].filter(Boolean).join(' ');
+  const gap = find('kdv');
+  gap.hidden = !invoice.vat;
+  gap.textContent = invoice.vat ? (rows.length > 1 ? `${invoice.id || row.name}: ` : '') + invoice.vat.text : '';
 
   const result = verdict(row);
   const stamp = find('kase');
@@ -147,7 +150,7 @@ function draw(row: Row, own = true, problem = ''): void {
 const search = find<HTMLInputElement>('ara');
 const onlyBad = find<HTMLInputElement>('sorunlu');
 const plain = (text: string) => text.toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
-const bad = (row: Row) => reviews.get(row)?.some(f => f.level === 'hata') || verdict(row) === 'geçersiz' || findings(row).some(({ level }) => level === 'hata');
+const bad = (row: Row) => row.invoice.vat !== undefined || reviews.get(row)?.some(f => f.level === 'hata') || verdict(row) === 'geçersiz' || findings(row).some(({ level }) => level === 'hata');
 
 /** Listede görünenler: arama kutusundaki sözcüklerin hepsi geçmeli. */
 function filtered(): Row[] {
@@ -188,7 +191,7 @@ function fill(): void {
         make('td', day(invoice.date)),
         make('td', invoice.payable === undefined ? '' : `${money.format(invoice.payable)} ${invoice.currency}`, 'sayi'),
         make('td', signed, signed === 'geçersiz' ? 'hata' : ''),
-        make('td', revoked ? 'Sertifika iptali' : summary(row), revoked || findings(row).some(({ level }) => level === 'hata') ? 'hata' : ''),
+        make('td', [invoice.vat?.short, revoked ? 'Sertifika iptali' : summary(row)].filter(Boolean).join(', '), invoice.vat || revoked || findings(row).some(({ level }) => level === 'hata') ? 'hata' : ''),
       );
       line.toggleAttribute('aria-current', row === shown);
       line.addEventListener('click', () => show(row));
@@ -258,7 +261,14 @@ picker.addEventListener('change', () => {
 });
 for (const button of samples) button.addEventListener('click', () => void example(button.dataset.ornek!));
 find('yazdir').addEventListener('click', () => frame.print());
-find('html').addEventListener('click', () => shown && save(`${shown.invoice.id || 'belge'}.html`, page, 'text/html'));
+find('html').addEventListener('click', async () => {
+  if (!shown) return;
+  const name = `${shown.invoice.id || 'belge'}.html`;
+  const drawn = page;
+  const snapshot = await frame.snapshot();
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(drawn)?.[0] ?? '';
+  save(name, inert(snapshot === undefined ? drawn : doctype + snapshot), 'text/html');
+});
 search.addEventListener('input', fill);
 onlyBad.addEventListener('change', fill);
 

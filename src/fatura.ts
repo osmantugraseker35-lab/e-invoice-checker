@@ -31,6 +31,22 @@ export interface Invoice {
   payable: number | undefined;
   lines: number;
   findings: Finding[];
+  /** Yazılan KDV oranıyla kesilen tutar tutmuyorsa tek cümlelik özeti. */
+  vat: VatGap | undefined;
+}
+
+export interface VatGap {
+  text: string;
+  /** Listede gösterilen kısa hâli. */
+  short: string;
+}
+
+/** Yazılan orana uymayan bir KDV kalemi: `basis` üzerinden %`percent` yerine `amount` alınmış. */
+interface Charged {
+  percent: number;
+  basis: number;
+  amount: number;
+  line: string;
 }
 
 const KINDS: Record<string, string> = {
@@ -145,6 +161,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
     payable: number(totals, 'PayableAmount'),
     lines: lines.length || all(body, 'DespatchLine').length,
     findings,
+    vat: undefined,
   };
   if (!kind) {
     say('hata', 'Belge', body ? `<${body.name}> bilinen bir e-belge değil` : 'belge boş');
@@ -181,17 +198,21 @@ export function inspect(root: Node, now = new Date()): Invoice {
     if (/^\s*TR/i.test(iban) && !validIban(iban)) say('hata', 'IBAN', `${iban} geçerli değil, ödeme yapmadan önce satıcıya sorun`);
   }
 
-  function percentage(place: string, base: number | undefined, percent: number, amount: number | undefined, estimate?: number) {
+  const offRate: Charged[] = [];
+  const offBase: Charged[] = [];
+
+  function percentage(place: string, base: number | undefined, percent: number, amount: number | undefined, estimate?: number, vat?: Charged[], slack = 0.011) {
     const basis = base ?? estimate;
     if (amount === undefined || basis === undefined || ![amount, basis, percent].every(Number.isFinite)) {
       say('uyarı', place, 'oran denetlenemedi, matrah veya tutar eksik ya da okunamıyor');
       return;
     }
     const expected = basis * percent / 100;
-    if (near(amount, expected, 0.011)) {
+    if (near(amount, expected, slack)) {
       if (base === undefined) say('bilgi', place, 'matrah yazılmamış, tutar üzerinden yaklaşık kontrol edildi');
       return;
     }
+    vat?.push({ percent, basis, amount, line: '' });
     const effective = basis === 0 ? 'sıfır matrahta oran hesaplanamaz' : 'tutarın karşılığı %' + rate.format(amount / basis * 100);
     const diff = amount - expected;
     const prefix = base === undefined ? 'matrah yok, ' + show(basis) + ' esas alınırsa ' : '';
@@ -230,7 +251,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
       equal(place, 'tutar', net, gross + changes(line), 0.011);
     }
     const taxesHere = all(line, 'TaxTotal');
-    for (const total of taxesHere) taxed(place, total, withheld(line), '', taxesHere.length === 1 ? net : undefined);
+    for (const total of taxesHere) taxed(place, total, withheld(line), '', taxesHere.length === 1 ? net : undefined, place);
     for (const total of all(line, 'WithholdingTaxTotal')) taxed(place, total, 0, 'Tevkifat');
   });
   const count = number(body, 'LineCountNumeric');
@@ -240,7 +261,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
   function withheld(node: Node | undefined): number {
     return sum(all(node, 'WithholdingTaxTotal').map((total) => number(total, 'TaxAmount')));
   }
-  function taxed(place: string, total: Node, held: number, kind = '', estimate?: number) {
+  function taxed(place: string, total: Node, held: number, kind = '', estimate?: number, line = '') {
     const list = taxes(total);
     for (const { name, base, amount, percent, code, node } of list) {
       const label = [place, kind, name || (kind ? '' : 'Vergi')].filter(Boolean).join(', ');
@@ -255,9 +276,16 @@ export function inspect(root: Node, now = new Date()): Invoice {
         else say('uyarı',label,'birim başına vergi ve yüzde birlikte, hesap ayrıca kontrol edilmeli');
       } else if (percent !== undefined && !/TEVKIFATIADE/.test(invoice.type)) {
         const simple = list.length === 1 && !/OZELMATRAH/.test(invoice.type);
-        percentage(label,base,percent,amount,simple ? estimate : undefined);
-        if (simple && base !== undefined && estimate !== undefined && !near(base,estimate,0.011) && amount !== undefined && estimate && near(amount,base * percent / 100,0.011)) {
+        const found: Charged[] = [];
+        // Belge toplamı satırların ayrı ayrı yuvarlanmış vergilerinden kurulabilir.
+        const parts = place || kind ? [] : lines.flatMap((one) => all(one,'TaxTotal').flatMap(taxes)).filter((one) => one.code === code && one.percent === percent);
+        const rounded = parts.length && amount !== undefined && base !== undefined && near(amount, sum(parts.map((one) => one.amount)), 0.006) && near(base, sum(parts.map((one) => one.base)), 0.006 * parts.length);
+        const slack = rounded ? 0.011 + 0.005 * parts.length : 0.011;
+        percentage(label,base,percent,amount,simple ? estimate : undefined, found, slack);
+        if (code === '0015' && !kind) offRate.push(...found.map((one) => ({ ...one, line })));
+        if (simple && base !== undefined && estimate !== undefined && !near(base,estimate,0.011) && amount !== undefined && estimate && near(amount,base * percent / 100,slack)) {
           say('uyarı',label,'matrah ' + show(base) + ', net tutar ' + show(estimate) + '. Net tutara göre oran %' + rate.format(amount / estimate * 100) + '. Matrah farkını kontrol edin');
+          if (code === '0015' && !kind && !near(amount, estimate * percent / 100, slack)) offBase.push({ percent, basis: estimate, amount, line });
         }
       } else if (percent === undefined && (at(node,'Percent') || at(node,'TaxCategory/Percent'))) say('uyarı',label,'vergi oranı okunamıyor');
       if (code !== '0015' || kind || percent === undefined) continue;
@@ -327,9 +355,12 @@ export function inspect(root: Node, now = new Date()): Invoice {
     const entries = all(body,'AllowanceCharge');
     for (const charge of [false,true]) {
       const group = entries.filter(item => isCharge(item) === charge);
-      if (group.length) equal(place,charge ? 'ek ücret toplamı' : 'iskonto toplamı',
-        number(totals,charge ? 'ChargeTotalAmount' : 'AllowanceTotalAmount'),
-        sum(group.map(entry => number(entry,'Amount'))),0.006 * group.length + 0.005);
+      if (!group.length) continue;
+      const own = sum(group.map(entry => number(entry,'Amount')));
+      // Kimi program bu toplama satırlardakileri de katıyor.
+      const inLines = lines.flatMap(line => all(line,'AllowanceCharge')).filter(item => isCharge(item) === charge);
+      equal(place,charge ? 'ek ücret toplamı' : 'iskonto toplamı', number(totals,charge ? 'ChargeTotalAmount' : 'AllowanceTotalAmount'),
+        own, 0.006 * (group.length + inLines.length) + 0.005, [own + sum(inLines.map(entry => number(entry,'Amount')))]);
     }
     const before = number(totals, 'TaxExclusiveAmount');
     equal(place, 'vergisiz tutar', before, nets + extra, slack, [nets, nets + extra + freight(body)]);
@@ -351,6 +382,81 @@ export function inspect(root: Node, now = new Date()): Invoice {
     }
   }
 
+  invoice.vat = vatGap();
+
+  function vatGap(): VatGap | undefined {
+    const unit = !currency || LIRA.test(currency) ? 'TL' : currency;
+    const short = (value: number) => new Intl.NumberFormat('tr', { maximumFractionDigits: 2, useGrouping: false }).format(value);
+    const gap = (difference: number) => `${money.format(Math.abs(difference))} ${unit} ${difference > 0 ? 'fazla' : 'eksik'}`;
+    const made = (text: string, difference: number): VatGap => ({ text, short: `KDV ${gap(difference)}` });
+
+    function describe(list: Charged[]): VatGap {
+      const places = [...new Set(list.map(({ line }) => line).filter(Boolean))];
+      const where = places.length === 1 ? `${places[0]}da ` : places.length ? `${places.length} satırda ` : '';
+      const verb = places.length ? 'hesaplanmış' : 'kesilmiş';
+      const difference = sum(list.map(({ amount, basis, percent }) => amount - (basis * percent) / 100));
+      const rates = [...Map.groupBy(list, ({ percent }) => percent)].map(([percent, same]) => {
+        const basis = sum(same.map((one) => one.basis));
+        const applied = basis ? short((sum(same.map((one) => one.amount)) / basis) * 100) : '';
+        return { written: short(percent), applied };
+      });
+      const [first] = rates;
+      if (rates.length > 1) {
+        const which = rates.map(({ written, applied }) => (applied && applied !== written ? `%${written} yerine %${applied}` : `%${written}`)).join(', ');
+        const total = near(difference, 0, 0.011) ? 'tutarlar oranlar arasında yanlış dağıtılmış' : `toplam ${gap(difference)}`;
+        return made(`${where}KDV yazılı oranlara göre ${verb} değil (${which}): ${total}`, difference);
+      }
+      const applied = first!.applied && first!.applied !== first!.written ? `%${first!.applied} ${verb}` : `tutar bu orana göre ${verb} değil`;
+      return made(`${where}%${first!.written} KDV yazıyor ama ${applied}: ${gap(difference)}`, difference);
+    }
+
+    // Önce belge toplamında, sonra satırlarda yazılan orana uymayan kalemler, sonra oynanmış matrah.
+    for (const list of [offRate, offBase]) {
+      const document = list.filter(({ line }) => !line);
+      if (list.length) return describe(document.length ? document : list);
+    }
+
+    // Kalemlerin hepsi kendi içinde tutarlı olsa da toplamda kesilen KDV satırlardaki orandan çıkmalı.
+    const own = totalsOf.flatMap(taxes);
+    const nets = lines.map((line) => number(line, 'LineExtensionAmount'));
+    if (!totals || !lines.length || nets.includes(undefined) || /OZELMATRAH|TEVKIFATIADE|IHRACKAYITLI/.test(invoice.type)) return;
+    if (!own.length || own.some(({ code, percent, minus }) => code !== '0015' || percent === undefined || minus)) return;
+    const inLines = lines.map((line) => all(line, 'TaxTotal').flatMap(taxes));
+    const rated = inLines.every((list) => list.length === 1 && list[0]!.code === '0015' && list[0]!.percent !== undefined);
+    const percents = [...new Set(rated ? inLines.map((list) => list[0]!.percent!) : own.map(({ percent }) => percent!))];
+    const single = percents.length === 1 ? percents[0] : undefined;
+    const extra = changes(body);
+    if (single === undefined && (!rated || extra)) return;
+    const goods = sum(nets);
+    const cuts = sum(lines.map(changes));
+    // Satırlar belgenin mal hizmet toplamını tutmuyorsa hangi mala ne kadar vergi kesildiği bilinemez.
+    const stated = number(totals, 'LineExtensionAmount');
+    if (stated !== undefined && !near(stated, goods, 0.006 * lines.length + 0.005) && !near(stated, goods - cuts, 0.006 * lines.length + 0.005)) return;
+    const tolerance = 0.011 + 0.006 * lines.length;
+    const expected = single === undefined ? sum(nets.map((net, i) => (net! * inLines[i]![0]!.percent!) / 100)) : ((goods + extra) * single) / 100;
+    const cut = withheld(body);
+    // Mal hizmet tutarını kimi program iskontosuz yazıyor, ihracatta navlun ve sigorta da eklenir.
+    const bases = single === undefined ? [goods] : [goods + extra, goods, goods + cuts + extra, goods + extra + freight(body)];
+    const fits = (paid: number) => bases.some((base) => {
+      const vat = single === undefined ? expected : (base * single) / 100;
+      return [vat, vat - cut].some((value) => near(paid - base, value, tolerance));
+    });
+    const inclusive = number(totals, 'TaxInclusiveAmount');
+    const label = single === undefined ? 'Satırlardaki KDV oranları' : `%${short(single)} KDV`;
+    if (inclusive !== undefined && inclusive >= goods + extra - cut && !fits(inclusive)) {
+      const paid = inclusive - goods - extra;
+      const difference = paid - expected;
+      if (single === undefined) return made(`Kesilen KDV satırlarda yazan oranlarla tutmuyor: ${gap(difference)}`, difference);
+      const applied = goods + extra ? short((paid / (goods + extra)) * 100) : '';
+      return made(`${label} yazıyor ama ${applied && applied !== short(single) ? `%${applied} kesilmiş` : 'kesilen tutar buna göre değil'}: ${gap(difference)}`, difference);
+    }
+    const { payable } = invoice;
+    if (inclusive === undefined || payable === undefined || cut || extra || number(totals, 'PrepaidAmount')) return;
+    const over = payable - inclusive - (number(totals, 'PayableRoundingAmount') ?? 0);
+    if (over > tolerance) return made(`${label} yazıyor ama ödenecek tutar buna göre hesaplanmamış: ${gap(over)}`, over);
+    return;
+  }
+
   // Para birimi
   if (currency) {
     const seen = new Set<string>();
@@ -364,6 +470,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
     if (seen.size) say('hata', 'Para birimi', `fatura ${currency}, içinde ${[...seen].join(', ')} tutar da var`);
     if (!LIRA.test(currency) && !at(body, 'PricingExchangeRate/CalculationRate')) say('uyarı', 'Para birimi', `${currency} fatura, kur yazılmamış`);
   }
+  for (const node of embedded(root)) if (!decode(node)) say('uyarı', 'Ekler', `${node.attribute('filename') || 'adsız ek'} bozuk, açılamadı`);
   const weight: Record<Level, number> = { hata: 0, uyarı: 1, bilgi: 2 };
   findings.sort((a, b) => weight[a.level] - weight[b.level]);
   return invoice;
@@ -426,23 +533,27 @@ export interface Attachment {
  * İmza öğesinin içine bakılmaz. Orası imzanın kapsamadığı yerdir, sonradan konan bir şablon faturayı başka gösterebilir.
  */
 export function attachments(root: Node): Attachment[] {
-  const out: Attachment[] = [];
-  const visit = (node: Node) => {
-    if (node.local === 'Signature' && node.uri === DS) return;
-    if (node.local === 'EmbeddedDocumentBinaryObject') {
-      const letters = node.text.replace(/\s+/g, '');
-      if (/^[A-Za-z\d+/]+=*$/.test(letters)) {
-        out.push({
-          name: node.attribute('filename') ?? '',
-          mime: node.attribute('mimeCode') ?? '',
-          bytes: Uint8Array.from(atob(letters), (letter) => letter.charCodeAt(0)),
-        });
-      }
-    }
-    node.children.forEach(visit);
-  };
-  visit(root);
-  return out;
+  return embedded(root).flatMap((node) => {
+    const bytes = decode(node);
+    return bytes ? [{ name: node.attribute('filename') ?? '', mime: node.attribute('mimeCode') ?? '', bytes }] : [];
+  });
+}
+
+function embedded(node: Node): Node[] {
+  if (node.local === 'Signature' && node.uri === DS) return [];
+  const found = node.local === 'EmbeddedDocumentBinaryObject' && node.text.trim() ? [node] : [];
+  return [...found, ...node.children.flatMap(embedded)];
+}
+
+/** Bozuk base64 faturanın kalanını durdurmasın, o ek atlanır. */
+function decode(node: Node): Uint8Array<ArrayBuffer> | undefined {
+  const letters = node.text.replace(/\s+/g, '');
+  if (!/^[A-Za-z\d+/]+=*$/.test(letters)) return undefined;
+  try {
+    return Uint8Array.from(atob(letters), (letter) => letter.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Zarf içindeki belgeler, her biri kendi başına belge olarak. Zarf değilse belgenin kendisi. */

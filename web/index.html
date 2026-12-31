@@ -19,6 +19,33 @@
     <meta name="theme-color" content="#f7dde1" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1a1936" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23f3a9b5' d='M9 7h20v24H9z'/><path fill='%23fff' stroke='%232a2873' stroke-width='2' d='M4 2h20v24H4z'/><path stroke='%232a2873' stroke-width='2' d='M8 9h12M8 14h12M14 20h6'/></svg>" />
+    <script>
+      // Seçim yoksa sistem ayarı geçerli. Sayfa çizilmeden uygulanır.
+      (() => {
+        const root = document.documentElement, key = 'suret-tema', system = matchMedia('(prefers-color-scheme: dark)');
+        try {
+          const saved = localStorage.getItem(key);
+          if (saved === 'koyu' || saved === 'acik') root.dataset.tema = saved;
+        } catch {}
+        const dark = () => (root.dataset.tema ? root.dataset.tema === 'koyu' : system.matches);
+        addEventListener('DOMContentLoaded', () => {
+          const button = document.getElementById('tema');
+          const write = () => {
+            button.textContent = dark() ? 'Açık tema' : 'Koyu tema';
+            if (!root.dataset.tema) return;
+            for (const meta of document.querySelectorAll('meta[name=theme-color]')) meta.content = dark() ? '#1a1936' : '#f7dde1';
+          };
+          button.onclick = () => {
+            root.dataset.tema = dark() ? 'acik' : 'koyu';
+            try { localStorage.setItem(key, root.dataset.tema); } catch {}
+            write();
+          };
+          system.addEventListener('change', write);
+          button.hidden = false;
+          write();
+        });
+      })();
+    </script>
     <link rel="stylesheet" href="sayfa.css" />
   </head>
   <body>
@@ -32,15 +59,20 @@
           <span>XML ya da zip, birden çok da olur. Sayfaya sürükleyip bırakabilirsiniz.</span>
         </div>
       </div>
-      <div class="ornekler" role="group" aria-labelledby="ornek-adi">
-        <span id="ornek-adi">Örnek:</span>
-        <button type="button" data-ornek="fatura">sağlam</button>
-        <button type="button" data-ornek="oynanmis">IBAN'ı değiştirilmiş</button>
-        <button type="button" data-ornek="iptal">sertifikası iptal edilmiş</button>
-        <button type="button" data-ornek="hatali">hesabı tutmayan</button>
+      <div class="yan">
+        <button type="button" id="tema" hidden></button>
+        <div class="ornekler" role="group" aria-labelledby="ornek-adi">
+          <span id="ornek-adi">Örnek:</span>
+          <button type="button" data-ornek="fatura">sağlam</button>
+          <button type="button" data-ornek="oynanmis">IBAN'ı değiştirilmiş</button>
+          <button type="button" data-ornek="iptal">sertifikası iptal edilmiş</button>
+          <button type="button" data-ornek="hatali">hesabı tutmayan</button>
+          <button type="button" data-ornek="kdv">KDV oranı tutmayan</button>
+        </div>
       </div>
     </header>
     <p id="durum" role="status"></p>
+    <p id="kdv" class="hata" role="alert" hidden></p>
     <section id="liste" hidden>
       <div class="baslik">
         <h2 id="liste-adi"></h2>

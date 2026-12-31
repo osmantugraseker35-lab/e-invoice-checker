@@ -42,3 +42,13 @@ export class Helper {
     this.#busy = false;
   }
 }
+
+/** Yükleme ve çizim ayrı işçilerde: listede satıra tıklamak süren yüklemeyi durdurmamalı. */
+export class Helpers {
+  #load = new Helper();
+  #draw = new Helper();
+
+  ask(question: Question, heard: (answer: Answer | undefined) => void): void {
+    ('files' in question ? this.#load : this.#draw).ask(question, heard);
+  }
+}

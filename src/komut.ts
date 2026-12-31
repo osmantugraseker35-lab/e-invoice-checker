@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { type Failed, type Opened, open, reason, render, repeats, signedByOther, verdict } from './belge.ts';
+import { type Failed, type Opened, inert, open, reason, render, repeats, signedByOther, verdict } from './belge.ts';
 import { Trust } from './guven.ts';
 
 const HELP = `suret <dosya ya da klasör>...
@@ -91,16 +91,17 @@ async function main(): Promise<number> {
       taken.add(file.toLowerCase());
       const { html, problem } = render(opened.root);
       if (problem) console.error(`${opened.name}: belgenin görünüm şablonu çalışmadı (${problem}), suret'in görünümü kullanıldı`);
-      writeFileSync(join(values.html, `${file}.html`), html);
+      writeFileSync(join(values.html, `${file}.html`), inert(html));
     }
   }
 
   if (values.json) console.log(JSON.stringify({ documents: report, unreadable: bad }, undefined, 2));
   else {
     const money = new Intl.NumberFormat('tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    for (const { name, kind, id, supplier, payable, currency, findings, signature, signatures } of report) {
+    for (const { name, kind, id, supplier, payable, currency, vat, findings, signature, signatures } of report) {
       const amount = payable === undefined ? '' : `, ${money.format(payable)} ${currency}`;
       console.log(`${name}\n  ${[kind, id].filter(Boolean).join(' ')}${supplier.name ? `, ${supplier.name}` : ''}${amount}`);
+      if (vat) console.log(`  ${vat.text}`);
       console.log(`  imza   ${signature}${signatures[0]?.holder ? `, ${signatures[0].holder.name}` : ''}`);
       for (const { problems, doubts, notes } of signatures) for (const text of [...problems, ...doubts, ...notes]) console.log(`         ${text}`);
       for (const { level, place, text } of findings) console.log(`  ${level.padEnd(6)} ${place}: ${text}`);

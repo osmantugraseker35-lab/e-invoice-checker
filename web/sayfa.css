@@ -12,6 +12,25 @@
   font: 400 1rem/1.5 'Asap Variable', Verdana, sans-serif;
 }
 
+:root[data-tema='acik'] {
+  color-scheme: light;
+}
+
+:root[data-tema='koyu'] {
+  color-scheme: dark;
+}
+
+@media print {
+  :root,
+  :root[data-tema] {
+    color-scheme: light;
+  }
+
+  #tema {
+    display: none;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -35,6 +54,7 @@ body.surukle::after {
 
 header,
 #durum,
+#kdv,
 #liste,
 main,
 footer {
@@ -126,6 +146,7 @@ button:active {
 }
 
 .ornekler button,
+#tema,
 #csv,
 #ekler button {
   padding: 0;
@@ -135,6 +156,7 @@ button:active {
 }
 
 .ornekler button:hover,
+#tema:hover,
 #csv:hover,
 #ekler button:hover {
   background: none;
@@ -170,6 +192,20 @@ a {
 
 .hata {
   color: var(--kirmizi);
+}
+
+.yan {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+#kdv {
+  margin-block: 0.25rem 0.75rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 /* Liste */
@@ -389,6 +425,10 @@ footer {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .yan {
+    align-items: flex-start;
+  }
+
   .suret {
     position: static;
     max-height: none;
@@ -406,6 +446,7 @@ footer {
 @media (max-width: 40rem) {
   header,
   #durum,
+  #kdv,
   #liste,
   main,
   footer {

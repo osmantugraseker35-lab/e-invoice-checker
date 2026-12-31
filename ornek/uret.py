@@ -7,6 +7,7 @@ fatura.xml     imzalı, sağlam
 iptal.xml      sertifikası imzadan önce iptal edilmiş
 oynanmis.xml   aynı fatura, imzadan sonra IBAN'ı değiştirilmiş
 hatali.xml     imzasız, hesabı ve kimlikleri yanlış, kendi görünümü yok
+kdv.xml        imzasız, %20 yazıp %21 KDV kesilmiş
 
 Örneklerin sertifikasını uydurma bir sağlayıcı verir: kok.ts onun sertifikası, ornek.crl iptal listesi.
 test/sertifikalar.json, güven denetiminin sınandığı sertifikaları ve listeleri taşır.
@@ -222,6 +223,11 @@ def main():
     )
     wrong = wrong.replace('unitCode="C62">6<', 'unitCode="C62">5<').replace("<cbc:Percent>20<", "<cbc:Percent>18<")
     save("hatali.xml", declaration + wrong)
+    high = invoice(
+        "ORN2026000000004", "9d3b6f10-2a7c-4b81-95e4-0c8f1a6d27b5", "2026-12-30", "Yalnız BİNİKİYÜZON TL (Örnek belgedir, mali değeri yoktur.)",
+        seller + buyer, [("Buğday unu, 50 kg çuval", 1, "C62", 1000, 21)], IBAN, view,
+    )
+    save("kdv.xml", declaration + high.replace("<cbc:Percent>21<", "<cbc:Percent>20<"))
 
 
 if __name__ == "__main__":
