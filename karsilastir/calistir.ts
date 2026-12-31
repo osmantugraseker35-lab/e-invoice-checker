@@ -1,0 +1,56 @@
+// Standart girdideki her satır bir iş: şablon ve belge (metin ya da `dosya` ile yol) veya her öğede hesaplanacak bir
+// XPath ifadesi. Yanıtlar satır satır yazılır.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import type { Node } from '../src/dugum.ts';
+import { parse } from '../src/xml.ts';
+import { select, type Value } from '../src/xpath.ts';
+import { Stylesheet } from '../src/xslt.ts';
+import { serialize } from '../src/yaz.ts';
+
+/** Kaçışsız metin ağaçta düz metindir, karşılaştırma ağaca bakar. */
+function plain(node: Node) {
+  node.raw = false;
+  node.children.forEach(plain);
+}
+
+function* elements(node: Node): Generator<Node> {
+  if (node.kind === 'element') yield node;
+  for (const child of node.children) yield* elements(child);
+}
+
+const shown = (value: Value) =>
+  typeof value === 'object'
+    ? value.map((node) => [node.kind, node.name, node.text])
+    : typeof value === 'number' && !Number.isFinite(value)
+      ? { sayı: String(value) }
+      : value;
+
+const sheets = new Map<string, Stylesheet>();
+
+for await (const line of createInterface({ input: process.stdin })) {
+  const job = JSON.parse(line);
+  try {
+    if (job.ifade) {
+      const root = parse(job.xml);
+      console.log(JSON.stringify({ values: [...elements(root)].map((node) => shown(select(job.ifade, node, { p: 'urn:p' }))) }));
+      continue;
+    }
+    const key = job.xslt;
+    const load = (address: string) => {
+      const path = join(dirname(key), address);
+      return existsSync(path) ? readFileSync(path) : undefined;
+    };
+    const sheet = sheets.get(key) ?? (job.dosya ? new Stylesheet(readFileSync(key), { load }) : new Stylesheet(key));
+    if (job.dosya) sheets.set(key, sheet);
+    const from = performance.now();
+    const { root, output, text: page } = sheet.transform(job.dosya ? readFileSync(job.xml) : job.xml);
+    const time = performance.now() - from;
+    plain(root);
+    const text = serialize(root, { ...output, method: 'xml', declaration: false, publicId: undefined, systemId: undefined, cdata: new Set() });
+    console.log(JSON.stringify({ text, page: job.dosya && page, time }));
+  } catch (error) {
+    console.log(JSON.stringify({ hata: String(error) }));
+  }
+}

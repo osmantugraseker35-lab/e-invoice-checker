@@ -1,0 +1,33 @@
+{
+  "name": "suret",
+  "version": "1.0.0",
+  "description": "e-Fatura XML'ini tarayıcıda açar, hesabını ve imzasını denetler",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "suret": "dist/komut.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "prepare": "tsc -p tsconfig.build.json",
+    "test": "node --test \"test/*.test.ts\"",
+    "sayfa": "node build.ts",
+    "tip": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
