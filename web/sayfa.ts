@@ -16,7 +16,7 @@ const money = new Intl.NumberFormat('tr', { minimumFractionDigits: 2, maximumFra
 const moment = new Intl.DateTimeFormat('tr', { dateStyle: 'long', timeStyle: 'short' });
 const day = (date: string) => date.slice(0, 10).split('-').reverse().join('.');
 
-const STAMP = { geçerli: 'İMZA GEÇERLİ', belirsiz: 'İMZALAYAN BELİRSİZ', geçersiz: 'İMZA GEÇERSİZ', imzasız: 'İMZASIZ' };
+const STAMP = { geçerli: (document.documentElement.lang === "en" ? "VALID SIGNATURE" : 'İMZA GEÇERLİ'), belirsiz: (document.documentElement.lang === "en" ? "UNKNOWN SIGNER" : 'İMZALAYAN BELİRSİZ'), geçersiz: (document.documentElement.lang === "en" ? "INVALID SIGNATURE" : 'İMZA GEÇERSİZ'), imzasız: 'İMZASIZ' };
 
 const helper = new Helpers();
 let rows: Row[] = [];
@@ -99,7 +99,7 @@ function show(row: Row): void {
       return item;
     }),
   );
-  if (!found.length) find('bulgular').append(make('li', 'Denetlenebilen kalemlerde tutarsızlık bulunmadı.'));
+  if (!found.length) find('bulgular').append(make('li', (document.documentElement.lang === "en" ? "No discrepancies found in the items checked." : 'Denetlenebilen kalemlerde tutarsızlık bulunmadı.')));
 
   find('oran-tarihi').textContent = `KDV oran listesinin tarihi ${day(LIST_DATE)}. Oran uyarıları bağlayıcı değildir.`;
 
@@ -122,7 +122,7 @@ function files(inner: Attachment[]): void {
     item.append(button);
     names.append(item);
   });
-  find('ekler').replaceChildren(make('h3', 'İçindeki dosyalar'), names);
+  find('ekler').replaceChildren(make('h3', (document.documentElement.lang === "en" ? "Attachments" : 'İçindeki dosyalar')), names);
 }
 
 function draw(row: Row, own = true, problem = ''): void {
@@ -136,7 +136,7 @@ function draw(row: Row, own = true, problem = ''): void {
     clearTimeout(slow);
     if (!answer) {
       if (own) draw(row, false, 'çok uzun sürdü');
-      else say('Fatura çizilemedi.');
+      else say((document.documentElement.lang === "en" ? "Could not render invoice." : 'Fatura çizilemedi.'));
       return;
     }
     if (!('page' in answer)) return;

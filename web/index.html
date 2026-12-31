@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Fatura çerçevesi bu kuralları devralır, içindeki betik dışarıya bağlanamaz. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'" />
-    <title>suret: e-Fatura XML görüntüleyici ve denetleyici</title>
+    <title>E-Invoice Checker</title>
     <meta name="description" content="e-Fatura ve e-Arşiv XML dosyasını tarayıcıda açar. Tutarları, VKN'yi, IBAN'ı ve elektronik imzayı denetler, Excel'e aktarır. Dosya bilgisayardan çıkmaz." />
     <link rel="canonical" href="https://osmantugraseker35-lab.github.io/suret/" />
     <meta property="og:type" content="website" />
@@ -129,5 +129,86 @@
     </main>
     <footer><a href="https://github.com/osmantugraseker35-lab/suret">Kaynak kodu ve komut satırı sürümü</a> · <a href="https://osmantugraseker35-lab.github.io/#uyari">Sorumluluk reddi</a></footer>
     <script type="module" src="sayfa.js"></script>
-  </body>
+  <script>
+(() => {
+    const key = 'e-invoice-checker:language';
+    const url = new URL(location.href);
+    const requested = url.searchParams.get('lang');
+    let saved;
+    try { saved = localStorage.getItem(key); } catch {}
+    const lang = (requested === 'en' || requested === 'tr' ? requested : saved) === 'tr' ? 'tr' : 'en';
+    document.documentElement.lang = lang;
+    const labels = {
+  "suret: e-Fatura XML görüntüleyici ve denetleyici": "E-Invoice Checker",
+  "suret": "E-Invoice Checker",
+  "e-Fatura XML'ini açar, vergileri, tevkifatı, iskontoları, ek ücretleri ve imzayı denetler. Dosya bilgisayarınızdan çıkmaz.": "Open e-invoice XML files to check taxes, withholding, discounts, fees and signatures. Files stay on your device.",
+  "Fatura aç": "Open invoices",
+  "XML ya da zip, birden çok da olur. Sayfaya sürükleyip bırakabilirsiniz.": "Choose or drop one or more XML or ZIP files.",
+  "Örnek:": "Examples",
+  "sağlam": "valid",
+  "IBAN'ı değiştirilmiş": "modified IBAN",
+  "sertifikası iptal edilmiş": "revoked certificate",
+  "hesabı tutmayan": "incorrect totals",
+  "KDV oranı tutmayan": "inconsistent VAT rate",
+  "ürününe göre oranı şüpheli": "unexpected rate for product",
+  "aynı ürün, iki ayrı oran": "two rates for one product",
+  "Excel indir": "Download Excel",
+  "CSV indir": "Download CSV",
+  "Ara": "Search",
+  "Yalnızca sorunlular": "Only show issues",
+  "No": "No.",
+  "Satıcı": "Seller",
+  "Tarih": "Date",
+  "Ödenecek": "Amount due",
+  "İmza": "Signature",
+  "Denetim": "Checks",
+  "Sertifika denetimi": "Certificate validation",
+  "Kök sertifika ve iptal listesi seç": "Choose root certificate and revocation list",
+  "Yalnızca sağlayıcının resmî deposundan doğruladığınız kökü seçin. Faturayla gönderilen bir köke güvenmeyin. Özel anahtar yüklemeyin.": "Only trust a root verified through the provider’s official repository. Never trust a root sent with the invoice. Do not upload private keys.",
+  "Güvenilir kök": "Trusted root",
+  "Ara sertifikalar (gerekirse)": "Intermediate certificates (optional)",
+  "Güncel iptal listeleri (SİL / CRL)": "Current revocation lists (CRL)",
+  "Bugünün tarihi ve seçilen listeler kullanılır. Çevrimiçi sorgu yapılmaz. Dosyalar bu sekmede kalır.": "Uses today’s date and the selected lists. No online queries. Files stay in this tab.",
+  "Tutarlar, oranlar ve kimlik": "Amounts, rates and identity",
+  "Yazdır": "Print",
+  "HTML indir": "Download HTML",
+  "Kaynak kodu ve komut satırı sürümü": "Source and CLI",
+  "Sorumluluk reddi": "Disclaimer",
+  "satıcı, alıcı, no ya da tarih": "Seller, buyer, number or date",
+  "Fatura": "Invoice",
+  "Koyu tema": "Dark theme",
+  "Açık tema": "Light theme"
+};
+    if (lang === 'en') {
+      const translate = value => {
+        const text = value.trim();
+        return Object.hasOwn(labels, text) ? value.replace(text, () => labels[text]) : value;
+      };
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.parentElement.closest('script,style,pre,code,textarea,[contenteditable]')) node.data = translate(node.data);
+      }
+      for (const attr of ['aria-label','title','placeholder','data-koyu','data-acik']) {
+        for (const el of document.querySelectorAll('[' + attr + ']')) el.setAttribute(attr, translate(el.getAttribute(attr)));
+      }
+    }
+    const theme = document.querySelector('#tema, button.tema, #theme');
+    if (!theme) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = theme.classList.contains('plain') ? 'plain' : 'language-switch';
+    button.textContent = lang === 'en' ? 'Türkçe' : 'English';
+    button.lang = lang === 'en' ? 'tr' : 'en';
+    button.onclick = () => {
+      const next = button.lang;
+      try { localStorage.setItem(key, next); } catch {}
+      const current = new URL(location.href);
+      current.searchParams.set('lang', next);
+      location.assign(current.href);
+    };
+    theme.before(button);
+  })();
+</script>
+</body>
 </html>
