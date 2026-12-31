@@ -43,10 +43,11 @@ function save(name: string, data: BlobPart, type: string): void {
 
 let reviews = new WeakMap<Row, Finding[]>();
 const reportFindings = (row: Row): Finding[] => {
-  const extra = reviews.get(row) ?? (verdict(row) === 'belirsiz' ? [
+  const doubts = row.signatures.flatMap(({ doubts }) => doubts.map((text) => ({ level: 'uyarı' as const, place: 'Sertifika', text })));
+  const extra = reviews.get(row) ?? (row.signatures.some(({ valid, trusted }) => valid && !trusted) ? [
     {level: 'uyarı' as const, place: 'Sertifika', text: 'Sertifikayı veren tanınmıyor, kimin imzaladığı kanıtlanamadı.'},
   ] : []);
-  return [...findings(row), ...extra];
+  return [...findings(row), ...doubts, ...extra];
 };
 const findings = (row: Row): Finding[] => {
   const again = repeated.get(row);
@@ -74,8 +75,8 @@ function show(row: Row): void {
   about.replaceChildren();
   if (result === 'imzasız') about.append(make('p', 'Belgede elektronik imza yok. Değiştirilip değiştirilmediği anlaşılamaz.'));
   if (result === 'geçerli' || result === 'belirsiz') about.append(make('p', 'İmza belgeyle tutuyor, imzalandıktan sonra hiçbir yeri değişmemiş.'));
-  for (const { problems, notes, certificate, time } of signatures) {
-    for (const problem of problems) about.append(make('p', `${problem[0]?.toLocaleUpperCase('tr')}${problem.slice(1)}.`, 'hata'));
+  for (const { problems, doubts, notes, certificate, time } of signatures) {
+    for (const problem of [...problems, ...doubts]) about.append(make('p', `${problem[0]?.toLocaleUpperCase('tr')}${problem.slice(1)}.`, 'hata'));
     if (certificate) {
       const { name, organization, number } = certificate.subject;
       about.append(make('p', `İmzalayan ${name || organization}${number ? ` (${number})` : ''}${time ? `, ${moment.format(time)}` : ''}`));
@@ -311,7 +312,7 @@ async function review(row: Row): Promise<void> {
   cancelReview?.();
   const panel = find('guven');
   // Sağlayıcı tanınıyorsa zincire ve iptale belge açılırken bakıldı.
-  panel.hidden = verdict(row) !== 'belirsiz' || row.signatures.every(({ certificate }) => !certificate || certificate.own);
+  panel.hidden = verdict(row) !== 'belirsiz' || row.signatures.every(({ certificate, trusted }) => trusted || !certificate || certificate.own);
   const output = find('guven-sonuc');
   output.replaceChildren();
   if (panel.hidden) return;

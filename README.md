@@ -115,7 +115,8 @@ Denetim o anda görüntülediğiniz belge için çalışır. CSV ve Excel raporl
 
 - Süresi dolan sertifikalar iptal listelerinden çıkarılır. Eski faturalarda iptale bakılamaz, bu ayrıca yazılır.
 - Kamu SM dışındaki sağlayıcıların yeni alt kökleri depoda yok. e-Güven, TÜRKTRUST gibi bir e-imzayla imzalanan belge alt kökü yanında getirmiyorsa "belirsiz" çıkar, iptaline bakılmaz. Mali mühürde bu sorun yok.
-- İmza zamanını imzalayan kendisi yazar. Sertifika imzadan sonra iptal edilmişse belge geçerli sayılır ama söylenir.
+- İmza zamanını imzalayan kendisi yazar, zaman damgası denetlenmez. Sertifika imzadan sonra iptal edilmişse belge geçerli sayılır ama söylenir. İptal nedeni anahtarın çalınmasıysa, ya da imza zamanı yazılmamışken sertifikanın süresi dolmuşsa sonuç "belirsiz" olur.
+- Sunucu, yazılım imzalama, zaman damgası ya da iptal sorgusu için verilmiş sertifikayla atılan imza geçersiz sayılır.
 - VKN'nin gerçekten o firmaya ait olduğu, faturanın GİB'e ulaşıp ulaşmadığı bilinemez.
 - GİB'in şema ve schematron kurallarının tamamı değil, yukarıda sayılanlar denetlenir.
 - XSLT 2.0 şablonları çalışmaz. Dış DTD ve `xsl:import` ile ağdan çağrılan dosyalar yüklenmez.

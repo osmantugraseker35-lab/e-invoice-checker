@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { type Judgement, Trust, authorities, authority } from '../src/guven.ts';
+import { verdict } from '../src/belge.ts';
 import { certificate, signedBy } from '../src/sertifika.ts';
 
 const data = JSON.parse(readFileSync(new URL('sertifikalar.json', import.meta.url), 'utf8')) as Record<string, string>;
@@ -63,4 +64,33 @@ test('gömülü alt köklerin hepsi gömülü bir köke bağlanıyor', async () 
     const signers = await Promise.all(all.filter(({ certificate }) => certificate !== one).map(({ certificate }) => signedBy(one.signed, certificate).catch(() => false)));
     assert.ok(signers.includes(true), one.subject.name);
   }
+});
+
+test('anahtarı çalınmışsa imzalayanın yazdığı erken zamana güvenilmez', async () => {
+  const found = await judge('gone', { at: new Date(time.getTime() - 15 * 86_400_000) });
+  assert.deepEqual(found.problems, []);
+  assert.match(found.doubts.join(), /anahtarı çalınmış, imzanın bundan önce atıldığı kanıtlanamaz/);
+  assert.equal(verdict({ signatures: [{ valid: true, ...found }] }), 'belirsiz');
+});
+
+test('imza zamanı yoksa süresi dolmuş sertifika geçerli sayılmaz', async () => {
+  const found = await judge('old', { timeless: true });
+  assert.match(found.doubts.join(), /imza zamanı yok ve sertifikanın süresi .* dolmuş/);
+  assert.equal(verdict({ signatures: [{ valid: true, ...found }] }), 'belirsiz');
+  assert.deepEqual((await judge('good', { timeless: true })).doubts, []);
+});
+
+test('sunucu sertifikasıyla belge imzalanmaz', async () => {
+  const trust = new Trust({ extra: [authority('amac.crl', true, data.purposeRoot!)] });
+  const server = await trust.judge(certificate(bytes('server')));
+  assert.match(server.problems.join(), /sunucu için verilmiş/);
+  const mail = await trust.judge(certificate(bytes('mail')));
+  assert.deepEqual([mail.trusted, mail.problems], [true, []]);
+});
+
+test('ara sağlayıcının listesi alınamazsa yazılır', async () => {
+  const trust = new Trust({ extra: [authority('ornek.crl', true, data.root!), authority('ara.crl', false, data.middle!)], list: async () => undefined });
+  const found = await trust.judge(certificate(bytes('below')), [], time);
+  assert.equal(found.trusted, true);
+  assert.match(found.notes.join(), /Ara Sağlayıcı için iptal listesine ulaşılamadı/);
 });

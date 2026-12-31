@@ -20,6 +20,8 @@ export interface Judgement {
   /** Sertifika bilinen bir köke bağlanıyor. */
   trusted: boolean;
   problems: string[];
+  /** Sorun sayılmayan ama imzaya geçerli demeyi engelleyen nedenler. */
+  doubts: string[];
   notes: string[];
 }
 
@@ -34,6 +36,9 @@ const SIGN = 0x80 | 0x40;
 const STOLEN = new Set([1, 2]);
 const HOLD = 6;
 const DAY = 86_400_000;
+/** Belge imzalamaya yaramayan amaçlar. Yanında aşağıdakilerden biri de varsa sertifika kabul edilir. */
+const FOREIGN: Record<string, string> = { '1.3.6.1.5.5.7.3.1': 'sunucu', '1.3.6.1.5.5.7.3.3': 'yazılım imzalama', '1.3.6.1.5.5.7.3.8': 'zaman damgası', '1.3.6.1.5.5.7.3.9': 'iptal sorgusu yanıtlama' };
+const DOCUMENT = new Set(['1.3.6.1.5.5.7.3.4', '1.3.6.1.5.5.7.3.36', '1.3.6.1.4.1.311.10.3.12', '2.5.29.37.0']);
 
 const day = new Intl.DateTimeFormat('tr', { dateStyle: 'long', timeZone: 'Europe/Istanbul' });
 const title = ({ name, organization }: Certificate['subject']) => name || organization || 'adsız';
@@ -62,15 +67,20 @@ export class Trust {
 
   /** `others`, belgenin yanında getirdiği sertifikalar. `time` yoksa şimdiye bakılır. */
   async judge(leaf: Certificate, others: Certificate[] = [], time?: Date): Promise<Judgement> {
-    const out: Judgement = { trusted: false, problems: [], notes: [] };
+    const out: Judgement = { trusted: false, problems: [], doubts: [], notes: [] };
     if (leaf.usage !== undefined && !(leaf.usage & SIGN)) out.problems.push('sertifika imza atmak için verilmemiş');
+    const foreign = leaf.purposes.find((purpose) => FOREIGN[purpose]);
+    if (foreign && !leaf.purposes.some((purpose) => DOCUMENT.has(purpose))) out.problems.push(`sertifika belge imzalamak için değil, ${FOREIGN[foreign]} için verilmiş`);
+    if (!time && leaf.to < new Date()) out.doubts.push(`imza zamanı yok ve sertifikanın süresi ${day.format(leaf.to)} günü dolmuş, geçerliyken imzalandığı kanıtlanamaz`);
+    if (!time && leaf.from > new Date()) out.problems.push(`sertifikanın geçerliliği ${day.format(leaf.from)} günü başlayacak`);
     if (leaf.own && !this.#authorities.some(({ certificate }) => same(certificate.bytes, leaf.bytes))) {
       out.notes.push('sertifika kendi kendini imzalamış, böylesini herkes üretebilir, kimin imzaladığı bilinemez');
       return out;
     }
     const given = others.filter((other) => other !== leaf).map((certificate): Link => ({ certificate, root: false, list: '', given: true }));
     const pool = [...this.#authorities.map((one): Link => ({ ...one, given: false })), ...given];
-    const at = time ?? new Date();
+    // Zaman yoksa ve sertifikanın süresi dolmuşsa zincire sertifikanın son gününde bakılır, kuşku ayrıca yazılır.
+    const at = time ?? new Date(Math.min(Date.now(), leaf.to.getTime()));
     const chain: Link[] = [];
     for (let below = leaf; ; ) {
       const link = await this.#issuer(below, pool, chain.length, at);
@@ -123,9 +133,13 @@ export class Trust {
         const why = STOLEN.has(gone.reason) ? ', anahtarı çalınmış' : '';
         const done = gone.reason === HOLD ? 'askıya alınmış' : 'iptal edilmiş';
         const early = time && time < gone.at;
-        if (early) out.notes.push(`${what} imzadan sonra ${day.format(gone.at)} günü ${done}${why}, imza zamanını imzalayan kendisi yazar`);
+        // Anahtarı ele geçiren imza zamanını geriye yazabilir, zaman damgası da denetlenmiyor.
+        if (early && why) out.doubts.push(`${what} ${day.format(gone.at)} günü ${done}${why}, imzanın bundan önce atıldığı kanıtlanamaz: imza zamanını imzalayan kendisi yazar, güvenilir zaman damgası yok`);
+        else if (early) out.notes.push(`${what} imzadan sonra ${day.format(gone.at)} günü ${done}, imza zamanını imzalayan kendisi yazar`);
         else out.problems.push(`${what} ${time ? 'imzadan önce ' : ''}${day.format(gone.at)} günü ${done}${why}`);
         if (!at) return;
+      } else if (at && !found) {
+        out.notes.push(`${title(below.subject)} için iptal listesine ulaşılamadı, bu sağlayıcının sertifikasının iptal edilip edilmediğine bakılamadı`);
       } else if (!at) {
         if (leaf.to < new Date()) out.notes.push(`sertifikanın süresi ${day.format(leaf.to)} günü dolmuş, süresi dolanlar iptal listesinde tutulmadığı için iptaline bakılamadı`);
         else if (!found) out.notes.push('iptal listesine ulaşılamadı, sertifikanın iptal edilip edilmediğine bakılamadı');

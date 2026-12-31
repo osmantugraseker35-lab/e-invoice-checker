@@ -75,13 +75,13 @@ export function render(root: Node, template = true): Page {
   }
 }
 
-/** `belirsiz`: imza belgeyle tutuyor ama imzalayanın kimliğine kefil olan bilinen bir sağlayıcı yok. */
+/** `belirsiz`: imza belgeyle tutuyor ama imzalayanın kimliğine kefil olan bilinen bir sağlayıcı yok ya da sertifikanın o gün geçerli olduğu kanıtlanamıyor. */
 export type Verdict = 'geçerli' | 'belirsiz' | 'geçersiz' | 'imzasız';
 
-export function verdict({ signatures }: { signatures: Pick<Signature, 'valid' | 'trusted'>[] }): Verdict {
+export function verdict({ signatures }: { signatures: (Pick<Signature, 'valid' | 'trusted'> & { doubts?: string[] })[] }): Verdict {
   if (!signatures.length) return 'imzasız';
   if (!signatures.every(({ valid }) => valid)) return 'geçersiz';
-  return signatures.every(({ trusted }) => trusted) ? 'geçerli' : 'belirsiz';
+  return signatures.every(({ trusted, doubts }) => trusted && !doubts?.length) ? 'geçerli' : 'belirsiz';
 }
 
 /** İmzalayanın satıcı olup olmadığı. Özel entegratör kendi mührüyle imzalar, bu yüzden hata değildir. */

@@ -21,7 +21,7 @@ import re
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from lxml import etree
 from signxml import CanonicalizationMethod, DigestAlgorithm, SignatureMethod
 from signxml.xades import XAdESSigner
@@ -132,7 +132,7 @@ def subject(name, number=""):
     return x509.Name(parts)
 
 
-def certify(who, key, issuer=None, above=None, ca=False, start=30, end=3650):
+def certify(who, key, issuer=None, above=None, ca=False, start=30, end=3650, purposes=()):
     """`issuer` sertifikası ve `above` anahtarıyla, yoksa kendi kendine imzalanmış sertifika."""
     built = x509.CertificateBuilder().subject_name(who).issuer_name(issuer.subject if issuer else who).public_key(key.public_key())
     built = built.serial_number(x509.random_serial_number()).not_valid_before(NOW - days(start)).not_valid_after(NOW + days(end))
@@ -142,6 +142,8 @@ def certify(who, key, issuer=None, above=None, ca=False, start=30, end=3650):
     if issuer:
         known = issuer.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value
         built = built.add_extension(x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(known), False)
+    if purposes:
+        built = built.add_extension(x509.ExtendedKeyUsage(list(purposes)), False)
     return built.sign(above or key, hashes.SHA384())
 
 
@@ -202,6 +204,8 @@ def main():
         "middle": middle,
         "below": certify(who, key, middle, other),
         "posing": certify(subject("BAŞKA A.Ş.", "1111111114"), other, good, key),
+        "server": certify(who, key, root, top, purposes=[ExtendedKeyUsageOID.SERVER_AUTH]),
+        "mail": certify(who, key, root, top, purposes=[ExtendedKeyUsageOID.CLIENT_AUTH, ExtendedKeyUsageOID.EMAIL_PROTECTION]),
         "old": certify(who, key, root, top, start=60, end=-1),
         "list": crl,
         "later": revoke(root, top, [(good, -3, x509.ReasonFlags.superseded)]),

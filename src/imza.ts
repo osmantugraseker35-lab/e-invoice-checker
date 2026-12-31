@@ -32,6 +32,8 @@ export interface Signature {
   /** Sertifikayı bilinen bir sağlayıcı vermiş. */
   trusted: boolean;
   problems: string[];
+  /** İmza tutuyor ama imzalayanın kim olduğunu ya da ne zaman imzaladığını kanıtlamayı engelleyen nedenler. */
+  doubts: string[];
   notes: string[];
   certificate: Certificate | undefined;
   intermediates?: Uint8Array<ArrayBuffer>[];
@@ -45,6 +47,12 @@ const children = (node: Node | undefined, local: string, uri = DS) => node?.chil
 function* elements(node: Node): Generator<Node> {
   if (node.kind === 'element') yield node;
   for (const child of node.children) yield* elements(child);
+}
+
+/** İmzanın kendi öğeleri. Karşı imza gibi iç imzalar ayrı denetlenir. */
+function* own(node: Node): Generator<Node> {
+  yield node;
+  for (const child of node.children) if (child.kind === 'element' && !(child.local === 'Signature' && child.uri === DS)) yield* own(child);
 }
 
 function within(node: Node, top: Node): boolean {
@@ -75,7 +83,12 @@ interface Target {
   /** Özeti alınan parça ve ondan süzülmeyen düğümler. */
   top: Node;
   visible: (node: Node) => boolean;
+  /** Özet parçanın kendisinden değil, içindeki base64 metnin çözülmüşünden alınmış. */
+  decoded: boolean;
 }
+
+/** Parçanın hiçbir öğesi, özniteliği ya da metni özetin dışında bırakılmamış. */
+const entire = ({ top, visible }: Target) => [...elements(top)].every((element) => [element, ...element.attributes, ...element.children.filter(({ kind }) => kind === 'text')].every(visible));
 
 function target(reference: Node, signature: Node, root: Node): Target {
   const uri = reference.attribute('URI');
@@ -95,6 +108,7 @@ function target(reference: Node, signature: Node, root: Node): Target {
   // Belgenin kendisini gösteren adreslerde yorumlar baştan dışarıdadır.
   const comments = /xpointer/.test(uri ?? '');
   let data: Uint8Array<ArrayBuffer> | undefined;
+  let decoded = false;
   for (const transform of children(child(reference, 'Transforms'), 'Transform')) {
     const algorithm = transform.attribute('Algorithm') ?? '';
     if (data) throw new Error(`kanonik biçimden sonra gelen dönüşüm: ${algorithm}`);
@@ -105,13 +119,16 @@ function target(reference: Node, signature: Node, root: Node): Target {
       const expression = child(transform, 'XPath');
       const test = compile(read(expression?.text ?? '', (prefix) => expression?.resolve(prefix)), core);
       filters.push((node) => toBoolean(test({ node, position: 1, size: 1, current: node, scope: { find: () => undefined } })));
-    } else if (algorithm === `${DS}base64`) data = base64(top.text);
+    } else if (algorithm === `${DS}base64`) {
+      data = base64(top.text);
+      decoded = true;
+    }
     else {
       const options = form(transform);
       data = bytes(canonical(top, { ...options, comments: comments && options.comments === true, visible }));
     }
   }
-  return { data: data ?? bytes(canonical(top, { visible })), top, visible };
+  return { data: data ?? bytes(canonical(top, { visible })), top, visible, decoded };
 }
 
 const METHOD = /^http:\/\/www\.w3\.org\/(?:2000\/09\/xmldsig#|2001\/04\/xmldsig-more#|2007\/05\/xmldsig-more#)(rsa|ecdsa|sha\d+-rsa-MGF1)(?:-(sha\d+))?$/;
@@ -144,7 +161,7 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
   const notes: string[] = [];
   const info = child(node, 'SignedInfo');
   const algorithm = child(info, 'SignatureMethod')?.attribute('Algorithm') ?? '';
-  const out: Signature = { node, valid: false, trusted: false, problems, notes, certificate: undefined, time: undefined, algorithm };
+  const out: Signature = { node, valid: false, trusted: false, problems, doubts: [], notes, certificate: undefined, time: undefined, algorithm };
   /** Hatayı imzanın sorunu olarak yazar, kalan denetimler sürer. */
   const attempt = async (what: string, work: () => Promise<void>) => {
     try {
@@ -158,9 +175,17 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
     return out;
   }
 
+  /** Aynı adlı ikinci öğe, denetlenenden başkasının okunmasına yol açar. */
+  const single = (parent: Node | undefined, local: string, uri = DS): Node | undefined => {
+    const found = children(parent, local, uri);
+    if (found.length > 1) problems.push(`imzada birden çok ${local} var`);
+    return found[0];
+  };
+  for (const local of ['SignedInfo', 'SignatureValue', 'KeyInfo']) single(node, local);
+
   const references = children(info, 'Reference');
   if (!references.length) problems.push('imza hiçbir şeyi göstermiyor');
-  const covered: Target[] = [];
+  const covered: (Target & { reference: Node })[] = [];
   for (const reference of references) {
     const uri = reference.attribute('URI');
     await attempt(uri ? `${uri} parçası` : 'belge özeti', async () => {
@@ -168,7 +193,7 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
       const wanted = base64(child(reference, 'DigestValue')?.text ?? '');
       const method = child(reference, 'DigestMethod');
       if (HASH[method?.attribute('Algorithm') ?? ''] === 'SHA-1') notes.push('SHA-1 özeti artık güvenli sayılmıyor');
-      if (same(await digest(method, found.data), wanted)) covered.push(found);
+      if (same(await digest(method, found.data), wanted)) covered.push({ ...found, reference });
       else problems.push(uri ? `${uri} parçası imzalandıktan sonra değişmiş` : 'belge imzalandıktan sonra değişmiş');
     });
   }
@@ -183,7 +208,14 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
     }
     const out = [...elements(root)].filter((element) => !inside.has(element) && !whole.some(({ visible }) => [element, ...element.attributes, ...element.children.filter(({ kind }) => kind === 'text')].every(visible)));
     // Zaman damgası gibi imzasız eklere yer vardır, faturaya ait bir öğe orada görünümü yanıltmak için olabilir.
-    const planted = [...inside].filter(({ uri }) => uri !== DS && !uri.startsWith('http://uri.etsi.org/01903/')).find((element) => !covered.some(({ top, visible }) => within(element, top) && visible(element)));
+    // XAdES'in imzasız olmasına izin verdiği yerler: QualifyingProperties'in kendisi ve UnsignedProperties'in içi.
+    const unsigned = (element: Node) => {
+      if (!element.uri.startsWith('http://uri.etsi.org/01903/')) return false;
+      if (element.local === 'QualifyingProperties') return element.parent?.local === 'Object' && element.parent.uri === DS;
+      for (let at: Node | undefined = element; at && at !== node; at = at.parent) if (at.local === 'UnsignedProperties' && at.parent?.local === 'QualifyingProperties') return true;
+      return false;
+    };
+    const planted = [...inside].find((element) => element.uri !== DS && !unsigned(element) && !covered.some(({ top, visible }) => within(element, top) && visible(element)));
     if (planted) problems.push(`imzanın içine sonradan konmuş öğe var: <${planted.name}>`);
     if (out.length) problems.push(`imzanın dışında bırakılmış öğe var: <${out[0]?.name}>${out.length > 1 ? ` ve ${out.length - 1} öğe daha` : ''}`);
   });
@@ -202,42 +234,59 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
     holders.push(bare);
     notes.push('imzada sertifika yok, kimin imzaladığı bilinemez');
   }
+  const signers: (Certificate | Node)[] = [];
   await attempt('imza değeri', async () => {
     const data = bytes(canonical(info, form(child(info, 'CanonicalizationMethod'))));
     const value = base64(child(node, 'SignatureValue')?.text ?? '');
     if (!holders.length) throw new Error('imzada anahtar yok');
-    for (const holder of holders) {
-      if (!(await signed(algorithm, holder, value, data))) continue;
-      if ('key' in holder) out.certificate = holder;
-      return;
-    }
-    out.certificate = holders.find((holder) => 'key' in holder);
-    problems.push('imza değeri sertifikadaki anahtarla tutmuyor');
+    for (const holder of holders) if (await signed(algorithm, holder, value, data)) signers.push(holder);
+    if (!signers.length) problems.push('imza değeri sertifikadaki anahtarla tutmuyor');
   });
 
-  const properties = children(node, 'Object').flatMap((object) => [...elements(object)]).find(({ local, uri }) => local === 'SignedProperties' && uri === XADES);
-  const about = child(properties, 'SignedSignatureProperties', XADES);
-  const time = new Date(child(about, 'SigningTime', XADES)?.text.trim() ?? '');
-  if (!Number.isNaN(time.getTime())) out.time = time;
-  if (properties && !covered.some(({ top, visible }) => top === properties && visible(top))) {
-    const reference = references.find((reference) => reference.attribute('Type') === SIGNED);
-    if (!reference) problems.push('imza zamanı ve sertifika bilgisi imzaya dahil değil');
+  // Zaman ve sertifika bilgisi yalnızca imzanın Type=SignedProperties ile gösterip özetini tutturduğu öğeden okunur.
+  const candidates = [...own(node)].filter(({ local, uri }) => local === 'SignedProperties' && uri === XADES);
+  const pointers = references.filter((reference) => reference.attribute('Type') === SIGNED);
+  let properties: Node | undefined;
+  if (candidates.length > 1 || pointers.length > 1) problems.push('imzada birden çok SignedProperties var');
+  else if (candidates.length) {
+    const held = covered.find(({ reference }) => reference === pointers[0]);
+    if (held && held.top === candidates[0] && !held.decoded && entire(held)) properties = held.top;
+    else if (held || !pointers.length) problems.push('imza zamanı ve sertifika bilgisi imzaya dahil değil');
   }
-  const holder = out.certificate;
-  if (holder) out.intermediates = holders.flatMap(item => 'key' in item && item !== holder ? [item.bytes] : []);
-  const claim = child(child(about, 'SigningCertificate', XADES) ?? child(about, 'SigningCertificateV2', XADES), 'Cert', XADES);
-  if (holder && claim) {
+  const about = single(properties, 'SignedSignatureProperties', XADES);
+  const time = new Date(single(about, 'SigningTime', XADES)?.text.trim() ?? '');
+  if (!Number.isNaN(time.getTime())) out.time = time;
+  const older = single(about, 'SigningCertificate', XADES);
+  const newer = single(about, 'SigningCertificateV2', XADES);
+  if (older && newer) problems.push('imzada birden çok SigningCertificate var');
+  const claim = child(older ?? newer, 'Cert', XADES);
+
+  // KeyInfo imzalı değildir: aynı anahtarı taşıyan başka bir sertifika eklenebilir. İmzalı bilgide adı geçen seçilir.
+  const certificates = (list: (Certificate | Node)[]) => list.filter((item): item is Certificate => 'key' in item);
+  let named = certificates(signers)[0];
+  if (claim && signers.length) {
     await attempt('sertifika özeti', async () => {
       const wanted = child(claim, 'CertDigest', XADES);
-      if (!same(await digest(child(wanted, 'DigestMethod'), holder.bytes), base64(child(wanted, 'DigestValue')?.text ?? ''))) problems.push('imzada adı geçen sertifika belgeye konandan başka');
+      const value = base64(child(wanted, 'DigestValue')?.text ?? '');
+      for (const item of certificates(signers)) {
+        if (!same(await digest(child(wanted, 'DigestMethod'), item.bytes), value)) continue;
+        named = item;
+        return;
+      }
+      problems.push(named ? 'imzada adı geçen sertifika belgeye konandan başka' : 'imzada adı geçen sertifika belgede yok');
     });
-  }
+  } else if (!claim && certificates(signers).some((item) => !same(item.bytes, named!.bytes))) problems.push('imzayı birden çok sertifika doğruluyor, hangisiyle atıldığı belli değil');
+  const holder = signers.length ? named : certificates(holders)[0];
+  out.certificate = holder;
+
   if (holder) {
+    out.intermediates = certificates(holders).flatMap((item) => (item !== holder ? [item.bytes] : []));
     if (out.time && (out.time < holder.from || out.time > holder.to)) problems.push('imza atıldığında sertifika geçerli değilmiş');
     await attempt('sertifikayı veren', async () => {
-      const judged = await trust.judge(holder, holders.filter((other) => 'key' in other), out.time);
+      const judged = await trust.judge(holder, certificates(holders), out.time);
       out.trusted = judged.trusted;
       problems.push(...judged.problems);
+      out.doubts.push(...judged.doubts);
       notes.push(...judged.notes);
     });
   }

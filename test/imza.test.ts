@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { open, render, signedByOther, verdict } from '../src/belge.ts';
@@ -110,4 +111,54 @@ test('görünüm belgenin kendi şablonundan, bozuksa bizimkinden', () => {
   assert.equal(broken.own, false);
   assert.ok(broken.problem);
   assert.match(broken.html, /8\.569,64 TL/);
+});
+
+const REVOKED = readFileSync(new URL('../ornek/iptal.xml', import.meta.url), 'utf8');
+const judged = async (xml: string) => {
+  const [signature] = await signatures(parse(xml), trust);
+  assert.ok(signature);
+  return { ...signature, said: signature.problems.join('; ') };
+};
+const fake = (time: string) => `<ds:Object><x:SignedProperties xmlns:x="http://uri.etsi.org/01903/v1.3.2#"><x:SignedSignatureProperties><x:SigningTime>${time}</x:SigningTime></x:SignedSignatureProperties></x:SignedProperties></ds:Object>`;
+
+test('imzasız SignedProperties eklenerek imza zamanı uydurulamaz', async () => {
+  const real = (await judged(REVOKED)).time!;
+  for (const time of [new Date(real.getTime() - 11 * 86_400_000).toISOString(), '']) {
+    const found = await judged(REVOKED.replace('<ds:Object', `${fake(time)}<ds:Object`));
+    assert.equal(found.valid, false);
+    assert.equal(found.time, undefined);
+    assert.match(found.said, /birden çok SignedProperties/);
+    assert.match(found.said, /iptal edilmiş/);
+  }
+});
+
+test('Type=SignedProperties ile gösterilmeyen bilgi okunmaz', async () => {
+  const unsigned = SOUND.replace(/<ds:Signature[\s\S]*<\/ds:Signature>/, '');
+  const only = SOUND.replace(/<xades:SignedProperties[\s\S]*<\/xades:SignedProperties>/, '');
+  assert.notEqual(only, unsigned);
+  const moved = await judged(only.replace('</ds:Signature>', `${fake('2020-01-01T00:00:00Z')}</ds:Signature>`));
+  assert.equal(moved.time, undefined);
+  assert.equal(moved.valid, false);
+});
+
+test('imzaya XAdES öğesi ekilemez, ikinci SignedInfo ve KeyInfo konamaz', async () => {
+  const note = '<x:Note xmlns:x="http://uri.etsi.org/01903/v1.3.2#">Yeni IBAN</x:Note>';
+  assert.match(await problems((xml) => xml.replace('</ds:Signature>', `<ds:Object>${note}</ds:Object></ds:Signature>`)), /sonradan konmuş öğe var: <x:Note>/);
+  for (const name of ['SignedInfo', 'SignatureValue', 'KeyInfo']) assert.match(await problems((xml) => xml.replace('</ds:Signature>', `<ds:${name}/></ds:Signature>`)), new RegExp(`birden çok ${name}`));
+});
+
+test('aynı anahtarlı başka sertifika eklenince imzalı bilgide adı geçen kullanılır', async () => {
+  const holder = (xml: string) => /<ds:X509Certificate>[^<]*<\/ds:X509Certificate>/.exec(xml)![0];
+  const swapped = await judged(REVOKED.replace('<ds:X509Data>', `<ds:X509Data>${holder(SOUND)}`));
+  assert.match(swapped.said, /iptal edilmiş/);
+  assert.doesNotMatch(swapped.said, /adı geçen/);
+  const gone = await judged(REVOKED.replace(holder(REVOKED), holder(SOUND)));
+  assert.match(gone.said, /imzada adı geçen sertifika belgeye konandan başka/);
+
+  const der = Buffer.from(holder(SOUND).replace(/<[^>]+>/g, ''), 'base64');
+  const { n, e } = new X509Certificate(der).publicKey.export({ format: 'jwk' });
+  const standard = (text: string) => Buffer.from(text, 'base64url').toString('base64');
+  const bare = `<ds:KeyValue><ds:RSAKeyValue><ds:Modulus>${standard(n!)}</ds:Modulus><ds:Exponent>${standard(e!)}</ds:Exponent></ds:RSAKeyValue></ds:KeyValue>`;
+  const hidden = await judged(SOUND.replace(/<ds:X509Data>[\s\S]*<\/ds:X509Data>/, bare));
+  assert.match(hidden.said, /imzada adı geçen sertifika belgede yok/);
 });

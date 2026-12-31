@@ -91,6 +91,8 @@ export interface Certificate {
   depth: number;
   /** keyUsage, yoksa her işe yarar. */
   usage: number | undefined;
+  /** extendedKeyUsage, hangi işler için verildiği. */
+  purposes: string[];
   subjectKey: string;
   authorityKey: string;
   /** Kendi kendini imzalamış görünüyor. */
@@ -153,6 +155,7 @@ export function certificate(bytes: Uint8Array<ArrayBuffer>): Certificate {
   const constraints = inside('2.5.29.19');
   const [ca, depth] = constraints ? parts(constraints) : [];
   const issuerKey = inside('2.5.29.35');
+  const purposes = inside('2.5.29.37');
   return {
     subject: name(subject),
     issuer: name(issuer),
@@ -162,6 +165,7 @@ export function certificate(bytes: Uint8Array<ArrayBuffer>): Certificate {
     authority: ca?.tag === 1 && ca.body[0] !== 0,
     depth: depth ? Number(`0x${hex(depth.body)}`) : Infinity,
     usage: inside('2.5.29.15')?.body[1],
+    purposes: purposes ? parts(purposes).map(oid) : [],
     subjectKey: hex(inside('2.5.29.14')?.body ?? new Uint8Array()),
     authorityKey: hex((issuerKey && parts(issuerKey).find(({ tag }) => tag === 0x80)?.body) ?? new Uint8Array()),
     own: same(subject.all, issuer.all),

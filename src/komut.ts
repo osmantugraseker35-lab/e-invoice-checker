@@ -67,10 +67,11 @@ async function main(): Promise<number> {
       ...invoice,
       findings: repeated ? [...invoice.findings, repeated] : invoice.findings,
       signature: verdict(opened),
-      signatures: signatures.map(({ valid, trusted, problems, notes, certificate, time, algorithm }) => ({
+      signatures: signatures.map(({ valid, trusted, problems, doubts, notes, certificate, time, algorithm }) => ({
         valid,
         trusted,
         problems,
+        doubts,
         notes: other ? [...notes, other] : notes,
         holder: certificate?.subject,
         issuer: certificate?.issuer,
@@ -101,7 +102,7 @@ async function main(): Promise<number> {
       const amount = payable === undefined ? '' : `, ${money.format(payable)} ${currency}`;
       console.log(`${name}\n  ${[kind, id].filter(Boolean).join(' ')}${supplier.name ? `, ${supplier.name}` : ''}${amount}`);
       console.log(`  imza   ${signature}${signatures[0]?.holder ? `, ${signatures[0].holder.name}` : ''}`);
-      for (const { problems, notes } of signatures) for (const text of [...problems, ...notes]) console.log(`         ${text}`);
+      for (const { problems, doubts, notes } of signatures) for (const text of [...problems, ...doubts, ...notes]) console.log(`         ${text}`);
       for (const { level, place, text } of findings) console.log(`  ${level.padEnd(6)} ${place}: ${text}`);
       console.log();
     }
