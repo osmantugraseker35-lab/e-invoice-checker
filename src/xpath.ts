@@ -295,7 +295,11 @@ export const read = (source: string, resolve: Resolve): Tree => new Reader(sourc
 
 export function toText(value: Value): string {
   if (typeof value === 'string') return value;
-  if (typeof value === 'number') return numeral(value);
+  if (typeof value === 'number') {
+    // libxml2, tam kısmı tek ve sıfır olmayan basamaksa noktadan sonra 15 basamak yazar.
+    if (Math.abs(value) >= 1 && Math.abs(value) < 10) return value.toFixed(15).replace(/\.?0+$/, '');
+    return numeral(value);
+  }
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   return value[0]?.text ?? '';
 }

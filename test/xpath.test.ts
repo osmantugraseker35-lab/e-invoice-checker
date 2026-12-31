@@ -7,6 +7,9 @@ const root = parse(`<f xmlns:c="urn:c"><c:s no="1"><m>10</m><t>5.5</t></c:s><c:s
 const value = (source: string) => toText(select(source, root, { c: 'urn:c' }));
 
 for (const [source, wanted] of [
+  ['string-length(4 div 3)', '17'],
+  ['concat("NaN", 0.2 - 10, "-")', 'NaN-9.800000000000001-'],
+  ['string(31 div 3)', '10.3333333333333'],
   ['sum(//t[. < 1])', '0.3'],
   ['//c:s[2]/@no', '2'],
   ['//c:s[last()]/@no', '3'],
