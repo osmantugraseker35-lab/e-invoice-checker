@@ -411,3 +411,11 @@ footer {
     padding-inline: 1rem;
   }
 }
+
+#guven { margin-top: 1rem; padding: 1rem; border: 1px solid currentColor; border-radius: .5rem; }
+#guven h3 { margin-top: 0; }
+#guven summary { cursor: pointer; font-weight: 650; }
+#guven details, #guven label, #guven p { margin-top: .65rem; }
+#guven label, #guven input, #guven span { display: block; }
+#guven input { max-width: 100%; margin-top: .25rem; }
+#guven span + span { margin-top: .6rem; }

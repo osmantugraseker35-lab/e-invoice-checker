@@ -35,7 +35,7 @@ function excel(rows: { row: Row; found: string }[]): Uint8Array<ArrayBuffer> {
   return workbook([
     {
       name: 'Faturalar',
-      heads: [['Tarih', 11], ['No', 19], ['Tür', 12], ['Tip', 12], ['Satıcı', 34], ['Satıcı VKN', 13], ['Alıcı', 34], ['Alıcı VKN', 13], ['Vergisiz tutar', 14], ['KDV', 12], ['Diğer vergiler', 13], ['Vergiler dahil', 14], ['Ödenecek', 14], ['Para birimi', 11], ['İmza', 10], ['Bulgular', 50], ['ETTN', 38], ['Dosya', 30]],
+      heads: [['Tarih', 11], ['No', 19], ['Tür', 12], ['Tip', 12], ['Satıcı', 34], ['Satıcı VKN', 13], ['Alıcı', 34], ['Alıcı VKN', 13], ['Vergisiz tutar', 14], ['KDV', 12], ['Diğer vergiler', 13], ['Vergiler dahil', 14], ['Ödenecek', 14], ['Para birimi', 11], ['İmza değeri', 15], ['Bulgular', 50], ['ETTN', 38], ['Dosya', 30]],
       rows: invoices,
     },
     {

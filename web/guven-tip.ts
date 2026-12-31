@@ -1,0 +1,7 @@
+export interface Check {
+  leaf: Uint8Array;
+  chain: Uint8Array[];
+  roots: Uint8Array[];
+  lists: Uint8Array[];
+}
+export type Result = { trusted: boolean; revocation: 'clear' | 'revoked' | 'unknown'; reason: string };

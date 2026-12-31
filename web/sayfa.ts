@@ -1,4 +1,5 @@
 import { type Attachment, type Finding, repeats, signedByOther, verdict } from '../src/index.ts';
+import type { Result } from './guven-tip.ts';
 import { Frame } from './cerceve.ts';
 import type { Row } from './isci.ts';
 import { Helper } from './yardimci.ts';
@@ -15,7 +16,7 @@ const money = new Intl.NumberFormat('tr', { minimumFractionDigits: 2, maximumFra
 const moment = new Intl.DateTimeFormat('tr', { dateStyle: 'long', timeStyle: 'short' });
 const day = (date: string) => date.slice(0, 10).split('-').reverse().join('.');
 
-const STAMP = { geçerli: 'ASLI GİBİDİR', geçersiz: 'ASLI GİBİ DEĞİL', imzasız: 'İMZASIZ' };
+const STAMP = { geçerli: 'İMZA TUTUYOR', geçersiz: 'İMZA GEÇERSİZ', imzasız: 'İMZASIZ' };
 
 const helper = new Helper();
 let rows: Row[] = [];
@@ -40,13 +41,20 @@ function save(name: string, data: BlobPart, type: string): void {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
+let reviews = new WeakMap<Row, Finding[]>();
+const reportFindings = (row: Row): Finding[] => {
+  const extra = reviews.get(row) ?? (row.signatures.length ? [
+    {level: 'uyarı' as const, place: 'Sertifika', text: 'Güven zinciri ve iptal denetimi tamamlanmadı.'},
+  ] : []);
+  return [...findings(row), ...extra];
+};
 const findings = (row: Row): Finding[] => {
   const again = repeated.get(row);
   return again ? [...row.invoice.findings, again] : row.invoice.findings;
 };
 
 function summary(row: Row): string {
-  const count = (wanted: string) => findings(row).filter(({ level }) => level === wanted).length;
+  const count = (wanted: string) => reportFindings(row).filter(({ level }) => level === wanted).length;
   const parts = [[count('hata'), 'hata'], [count('uyarı'), 'uyarı']].filter(([number]) => number).map((part) => part.join(' '));
   return parts.join(', ') || 'sorun yok';
 }
@@ -76,7 +84,7 @@ function show(row: Row): void {
     if (other) about.append(make('p', 'Satıcının kendisi değil. Fatura özel entegratörle kesildiyse olağandır.', 'not'));
     for (const note of notes) about.append(make('p', `${note[0]?.toLocaleUpperCase('tr')}${note.slice(1)}.`, 'not'));
   }
-  if (signatures.length) about.append(make('p', 'Sertifikayı verenin güvenilirliğine ve sertifikanın iptal edilip edilmediğine bakılmadı.', 'not'));
+  void review(row);
 
   const found = findings(row);
   find('bulgular').replaceChildren(
@@ -138,7 +146,7 @@ function draw(row: Row, own = true, problem = ''): void {
 const search = find<HTMLInputElement>('ara');
 const onlyBad = find<HTMLInputElement>('sorunlu');
 const plain = (text: string) => text.toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
-const bad = (row: Row) => verdict(row) === 'geçersiz' || findings(row).some(({ level }) => level === 'hata');
+const bad = (row: Row) => reviews.get(row)?.some(f => f.level === 'hata') || verdict(row) === 'geçersiz' || findings(row).some(({ level }) => level === 'hata');
 
 /** Listede görünenler: arama kutusundaki sözcüklerin hepsi geçmeli. */
 function filtered(): Row[] {
@@ -172,13 +180,14 @@ function fill(): void {
       button.type = 'button';
       name.append(button);
       const signed = verdict(row);
+      const revoked = reviews.get(row)?.some(f => f.level === 'hata');
       line.append(
         name,
         make('td', invoice.supplier.name),
         make('td', day(invoice.date)),
         make('td', invoice.payable === undefined ? '' : `${money.format(invoice.payable)} ${invoice.currency}`, 'sayi'),
-        make('td', signed, signed === 'geçersiz' ? 'hata' : ''),
-        make('td', summary(row), findings(row).some(({ level }) => level === 'hata') ? 'hata' : ''),
+        make('td', signed === 'geçerli' ? 'tutuyor' : signed, signed === 'geçersiz' ? 'hata' : ''),
+        make('td', revoked ? 'Sertifika iptali' : summary(row), revoked || findings(row).some(({ level }) => level === 'hata') ? 'hata' : ''),
       );
       line.toggleAttribute('aria-current', row === shown);
       line.addEventListener('click', () => show(row));
@@ -256,7 +265,7 @@ const writer = new Helper();
 function saveExcel(button: HTMLElement, wanted: Row[], name: string): void {
   const label = button.textContent;
   button.textContent = 'Hazırlanıyor';
-  writer.ask({ excel: wanted.map((row) => ({ row, found: findings(row).map(({ level, place, text }) => `${level}: ${place}, ${text}`).join('; ') })) }, (answer) => {
+  writer.ask({ excel: wanted.map((row) => ({ row, found: reportFindings(row).map(({ level, place, text }) => `${level}: ${place}, ${text}`).join('; ') })) }, (answer) => {
     button.textContent = answer ? label : 'Yazılamadı';
     if (answer && 'excel' in answer) save(name, answer.excel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   });
@@ -269,9 +278,9 @@ find('csv').addEventListener('click', () => {
   const lines = filtered().map((row) => {
     const { invoice, name } = row;
     const { supplier, customer } = invoice;
-    return [name, invoice.kind, invoice.id, invoice.uuid, day(invoice.date), supplier.name, supplier.id, customer.name, customer.id, invoice.payable === undefined ? '' : String(invoice.payable).replace('.', ','), invoice.currency, verdict(row), findings(row).map(({ level, place, text }) => `${level}: ${place}, ${text}`).join('; ')];
+    return [name, invoice.kind, invoice.id, invoice.uuid, day(invoice.date), supplier.name, supplier.id, customer.name, customer.id, invoice.payable === undefined ? '' : String(invoice.payable).replace('.', ','), invoice.currency, verdict(row), reportFindings(row).map(({ level, place, text }) => `${level}: ${place}, ${text}`).join('; ')];
   });
-  const heads = ['Dosya', 'Tür', 'No', 'ETTN', 'Tarih', 'Satıcı', 'Satıcı VKN', 'Alıcı', 'Alıcı VKN', 'Ödenecek', 'Para birimi', 'İmza', 'Bulgular'];
+  const heads = ['Dosya', 'Tür', 'No', 'ETTN', 'Tarih', 'Satıcı', 'Satıcı VKN', 'Alıcı', 'Alıcı VKN', 'Ödenecek', 'Para birimi', 'İmza değeri', 'Bulgular'];
   save('faturalar.csv', `\ufeff${[heads, ...lines].map((line) => line.map(cell).join(';')).join('\r\n')}`, 'text/csv');
 });
 
@@ -294,3 +303,82 @@ addEventListener('drop', (event) => {
 });
 
 void example('oynanmis');
+
+let generation = 0;
+let cancelReview: (() => void) | undefined;
+async function review(row: Row): Promise<void> {
+  const id = ++generation;
+  cancelReview?.();
+  const panel = find('guven');
+  panel.hidden = !row.signatures.length;
+  const output = find('guven-sonuc');
+  output.replaceChildren();
+  if (panel.hidden) return;
+  if (row.signatures.every(s => !s.valid || !s.certificate || s.certificate.own)) {
+    output.textContent = 'Güven doğrulanamadı. İmza geçersiz, sertifika eksik veya kendi imzalı. İptal durumu bilinmiyor.';
+    return;
+  }
+  const selected = (name: string) => Array.from(find<HTMLInputElement>(name).files ?? []);
+  const roots = selected('kok'), chain = selected('ara-sertifika'), lists = selected('sil');
+  if (!roots.length) {
+    output.textContent = 'Güven zinciri ve iptal durumu bilinmiyor. Denetlemek için güvenilir kökü ve güncel listeleri seçin.';
+    return;
+  }
+  const all = [...roots,...chain,...lists];
+  if (all.length > 38 || all.reduce((n,f) => n + f.size,0) > 32 * 1024 * 1024) {
+    output.textContent = 'Denetlenemedi. En çok 38 dosya ve toplam 32 MB seçin.';
+    return;
+  }
+  const load = (files: File[]) => Promise.all(files.map(async f => new Uint8Array(await f.arrayBuffer())));
+  output.textContent = 'Sertifikalar denetleniyor…';
+  try {
+    const [anchors, extra, crls] = await Promise.all([load(roots), load(chain), load(lists)]);
+    if (id !== generation) return;
+    output.replaceChildren();
+    const results: Finding[] = [];
+    for (const [index, sig] of row.signatures.entries()) {
+      const line = make('span');
+      const prefix = row.signatures.length > 1 ? (index + 1) + '. imza · ' : '';
+      output.append(line);
+      if (!sig.certificate || !sig.valid || sig.certificate.own) {
+        line.textContent = prefix + 'Güven doğrulanamadı. İmza eksik, geçersiz veya sertifika kendi imzalı. İptal durumu bilinmiyor.';
+        results.push({level:'uyarı',place:'Sertifika',text:line.textContent});
+        continue;
+      }
+      line.textContent = prefix + 'Denetleniyor…';
+      const worker = new Worker(new URL('./guven-isci.js',import.meta.url), {type:'module'});
+      const result = await new Promise<Result | undefined>(resolve => {
+        const finish = (value?: Result) => { clearTimeout(timer); worker.terminate(); resolve(value); };
+        const timer = setTimeout(() => finish(), 30000);
+        cancelReview = () => finish();
+        worker.onmessage = (event: MessageEvent<Result>) => finish(event.data);
+        worker.onerror = () => finish();
+        worker.postMessage({leaf:sig.certificate!.bytes,chain:[...extra,...sig.intermediates ?? []],roots:anchors,lists:crls});
+      });
+      if (id !== generation) return;
+      cancelReview = undefined;
+      if (!result) {
+        line.textContent = prefix + 'Denetim tamamlanamadı. Güven ve iptal durumu bilinmiyor.';
+        results.push({level:'uyarı',place:'Sertifika',text:line.textContent});
+        continue;
+      }
+      const trust = result.trusted ? 'Zincir seçilen köke bağlandı.' : 'Zincir doğrulanamadı.';
+      const status = {clear:'', revoked:'İPTAL', unknown:'İptal durumu bilinmiyor.'}[result.revocation];
+      line.textContent = [prefix,trust,status,result.reason].filter(Boolean).join(' ');
+      results.push({level:result.revocation === 'revoked' ? 'hata' : result.revocation === 'clear' ? 'bilgi' : 'uyarı',place:'Sertifika',text:line.textContent});
+      if (result.revocation === 'revoked') {
+        reviews.set(row,[...results,{level:'uyarı',place:'Sertifika',text:'Denetim henüz tamamlanmadı.'}]);
+        line.className = 'hata';
+        find('kase').textContent = 'SERTİFİKA İPTALİ';
+        find('kase').dataset.sonuc = 'geçersiz';
+      }
+    }
+    reviews.set(row,results);
+    fill();
+  } catch {
+    if (id === generation) output.textContent = 'Denetim yapılamadı. Dosyaları kontrol edin.';
+  }
+}
+for (const key of ['kok','ara-sertifika','sil']) {
+  find(key).addEventListener('change', () => { reviews = new WeakMap(); fill(); if (shown) show(shown); });
+}

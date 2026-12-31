@@ -1,6 +1,6 @@
 # suret
 
-e-Fatura, e-Arşiv ve e-İrsaliye XML'ini tarayıcıda açar. Tutarları, VKN ve TCKN'yi, IBAN'ı ve elektronik imzayı denetler. TypeScript ile yazıldı, bağımlılığı yok, dosya bilgisayardan çıkmaz.
+e-Fatura, e-Arşiv ve e-İrsaliye XML'ini tarayıcıda açar. Tutarları, VKN ve TCKN'yi, IBAN'ı ve elektronik imzayı denetler. Dosya bilgisayardan çıkmaz. Tarayıcıdaki sertifika denetimi OpenSSL WebAssembly kullanır.
 
 *[English summary below](#english)*
 
@@ -85,9 +85,15 @@ Faturanın şablonu ve içindeki betik başkasının kodudur. Karekodu çizen be
 
 Okuma, denetim ve çizim süre sınırıyla ayrı bir iş parçacığında yapılır. Bitmeyen bir şablon ya da imzaya konmuş ağır bir XPath sayfayı kilitlemez, 15 saniye sonra bırakılır.
 
+## Tarayıcıda sertifika denetimi
+
+İmzalı belgeyi açın. **Sertifika denetimi** bölümünde bağımsız olarak doğruladığınız güvenilir kök sertifikayı, gerekirse ara sertifikaları ve zincirin güncel iptal listelerini (SİL / CRL) seçin. DER ve PEM dosyaları kabul edilir. Faturadan gelen sertifikalar yalnızca ara sertifika adayıdır. Kök ve liste seçimi aynı sekmede açtığınız sonraki belgeler için de kullanılır.
+
+Denetim o anda görüntülediğiniz belge için çalışır. CSV ve Excel raporlarının Bulgular sütununda tamamlanmayan denetimler işaretlenir. OpenSSL zinciri bugünün tarihinde seçilen köke göre doğrular ve imzalı iptal listelerini zincir boyunca denetler. Eksik, bozuk veya süresi dolmuş listelerde durum bilinmiyor olarak gösterilir. Listelerin en son yayımlanan sürüm olup olmadığını sağlayıcıdan kontrol edin. Çevrimiçi OCSP, tarihsel iptal kontrolü, yetkili hizmet sağlayıcı statüsü ve zaman damgası doğrulaması yapılmaz.
+
 ## Sınırlar
 
-- Sertifikayı verenin güvenilirliğine ve iptal listelerine bakılmaz. "Geçerli" demek, belge o sertifikayla imzalanmış ve sonra değişmemiş demektir.
+- İmza değeri ve sertifika güveni ayrı sonuçlardır. CLI yalnızca imza değerini ve belge bütünlüğünü denetler.
 - VKN'nin gerçekten o firmaya ait olduğu, faturanın GİB'e ulaşıp ulaşmadığı bilinemez.
 - GİB'in şema ve schematron kurallarının tamamı değil, yukarıda sayılanlar denetlenir.
 - XSLT 2.0 şablonları çalışmaz. Dış DTD ve `xsl:import` ile ağdan çağrılan dosyalar yüklenmez.
@@ -112,3 +118,7 @@ uv run karsilastir/dosyalar.py sablonlar/ fatura.xml
 `ornek/` altındaki faturalar uydurmadır, `ornek/uret.py` üretir.
 
 MIT lisanslı.
+
+## Sorumluluk reddi
+
+Yazılımlar, maketler ve belgeler hata içerebilir. Önemli işlemlerden önce sonuçları doğrulayın ve verilerinizi yedekleyin. Hatalı hesaplama, eksik veya yanlış sonuç, veri kaybı, kullanım hatası ya da bu içeriklerin kullanımından doğabilecek diğer zararlar için yürürlükteki hukukun izin verdiği ölçüde hiçbir sorumluluk kabul etmiyorum.

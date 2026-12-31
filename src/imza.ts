@@ -31,6 +31,7 @@ export interface Signature {
   problems: string[];
   notes: string[];
   certificate: Certificate | undefined;
+  intermediates?: Uint8Array<ArrayBuffer>[];
   time: Date | undefined;
   algorithm: string;
 }
@@ -221,6 +222,7 @@ async function check(node: Node, root: Node): Promise<Signature> {
     if (!reference) problems.push('imza zamanı ve sertifika bilgisi imzaya dahil değil');
   }
   const holder = out.certificate;
+  if (holder) out.intermediates = holders.flatMap(item => 'key' in item && item !== holder ? [item.bytes] : []);
   const claim = child(child(about, 'SigningCertificate', XADES) ?? child(about, 'SigningCertificateV2', XADES), 'Cert', XADES);
   if (holder && claim) {
     await attempt('sertifika özeti', async () => {

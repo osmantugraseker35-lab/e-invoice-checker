@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Fatura çerçevesi bu kuralları devralır, içindeki betik dışarıya bağlanamaz. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'" />
     <title>suret: e-Fatura XML görüntüleyici ve denetleyici</title>
     <meta name="description" content="e-Fatura ve e-Arşiv XML dosyasını tarayıcıda açar. Tutarları, VKN'yi, IBAN'ı ve elektronik imzayı denetler, Excel'e aktarır. Dosya bilgisayardan çıkmaz." />
     <link rel="canonical" href="https://osmantugraseker35-lab.github.io/suret/" />
@@ -55,7 +55,7 @@
       </div>
       <div class="kaydir" tabindex="0" role="region" aria-labelledby="liste-adi">
         <table>
-          <thead><tr><th>No</th><th>Satıcı</th><th>Tarih</th><th class="sayi">Ödenecek</th><th>İmza</th><th>Denetim</th></tr></thead>
+          <thead><tr><th>No</th><th>Satıcı</th><th>Tarih</th><th class="sayi">Ödenecek</th><th>İmza değeri</th><th>Denetim</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -65,6 +65,18 @@
         <h2 id="belge-adi"></h2>
         <p id="kase"></p>
         <div id="imza"></div>
+          <section id="guven" hidden>
+            <h3>Sertifika denetimi</h3>
+            <p id="guven-sonuc" aria-live="polite"></p>
+            <details>
+              <summary>Kök sertifika ve iptal listesi seç</summary>
+              <p>Yalnızca sağlayıcının resmî deposundan doğruladığınız kökü seçin. Faturayla gönderilen bir köke güvenmeyin. Özel anahtar yüklemeyin.</p>
+              <label>Güvenilir kök<input id="kok" type="file" accept=".cer,.crt,.pem,.der" multiple></label>
+              <label>Ara sertifikalar (gerekirse)<input id="ara-sertifika" type="file" accept=".cer,.crt,.pem,.der" multiple></label>
+              <label>Güncel iptal listeleri (SİL / CRL)<input id="sil" type="file" accept=".crl,.pem,.der" multiple></label>
+              <p class="not">Bugünün tarihi ve seçilen listeler kullanılır. Çevrimiçi sorgu yapılmaz. Dosyalar bu sekmede kalır.</p>
+            </details>
+          </section>
         <h3>Hesap ve kimlik</h3>
         <ul id="bulgular"></ul>
         <div id="ekler"></div>
@@ -79,7 +91,7 @@
         <div id="kagit"></div>
       </section>
     </main>
-    <footer><a href="https://github.com/osmantugraseker35-lab/suret">Kaynak kodu ve komut satırı sürümü</a></footer>
+    <footer><a href="https://github.com/osmantugraseker35-lab/suret">Kaynak kodu ve komut satırı sürümü</a> · <a href="https://osmantugraseker35-lab.github.io/#uyari">Sorumluluk reddi</a></footer>
     <script type="module" src="sayfa.js"></script>
   </body>
 </html>
