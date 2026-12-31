@@ -3,7 +3,7 @@ import { type Canonical, canonical } from './kanonik.ts';
 import { type Certificate, certificate } from './sertifika.ts';
 import { compile, core, read, toBoolean } from './xpath.ts';
 
-const DS = 'http://www.w3.org/2000/09/xmldsig#';
+export const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const XADES = 'http://uri.etsi.org/01903/v1.3.2#';
 const SIGNED = 'http://uri.etsi.org/01903#SignedProperties';
 const EXCLUSIVE = 'http://www.w3.org/2001/10/xml-exc-c14n#';
@@ -41,6 +41,11 @@ const children = (node: Node | undefined, local: string, uri = DS) => node?.chil
 function* elements(node: Node): Generator<Node> {
   if (node.kind === 'element') yield node;
   for (const child of node.children) yield* elements(child);
+}
+
+function within(node: Node, top: Node): boolean {
+  for (let at: Node | undefined = node; at; at = at.parent) if (at === top) return true;
+  return false;
 }
 
 const base64 = (text: string) => Uint8Array.from(atob(text.replace(/\s+/g, '')), (letter) => letter.charCodeAt(0));
@@ -174,6 +179,9 @@ async function check(node: Node, root: Node): Promise<Signature> {
       return;
     }
     const out = [...elements(root)].filter((element) => !inside.has(element) && !whole.some(({ visible }) => [element, ...element.attributes, ...element.children.filter(({ kind }) => kind === 'text')].every(visible)));
+    // Zaman damgası gibi imzasız eklere yer vardır, faturaya ait bir öğe orada görünümü yanıltmak için olabilir.
+    const planted = [...inside].filter(({ uri }) => uri !== DS && !uri.startsWith('http://uri.etsi.org/01903/')).find((element) => !covered.some(({ top, visible }) => within(element, top) && visible(element)));
+    if (planted) problems.push(`imzanın içine sonradan konmuş öğe var: <${planted.name}>`);
     if (out.length) problems.push(`imzanın dışında bırakılmış öğe var: <${out[0]?.name}>${out.length > 1 ? ` ve ${out.length - 1} öğe daha` : ''}`);
   });
 

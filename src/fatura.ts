@@ -1,4 +1,5 @@
 import { Node } from './dugum.ts';
+import { DS } from './imza.ts';
 import { amountInWords } from './yazi.ts';
 
 export type Level = 'hata' | 'uyarı' | 'bilgi';
@@ -179,6 +180,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
   }
 
   // Satırlar
+  const strange = new Set<number>();
   lines.forEach((line, index) => {
     const place = `${text(line, 'ID') || index + 1}. satır`;
     const net = number(line, 'LineExtensionAmount');
@@ -205,8 +207,9 @@ export function inspect(root: Node, now = new Date()): Invoice {
       if (base !== undefined && percent !== undefined && !/TEVKIFATIADE/.test(invoice.type)) equal(label, 'vergi', amount, (base * percent) / 100, 0.011);
       if (code !== '0015' || kind || percent === undefined) continue;
       const old = date < '2023-07-10';
-      if (!(old ? [0, 1, 8, 18] : [0, 1, 10, 20]).includes(percent) && !/IADE/.test(invoice.type)) {
-        say('uyarı', label, old ? '10 Temmuz 2023 öncesinde KDV oranları %1, %8 ve %18 idi' : '10 Temmuz 2023\'ten beri KDV oranları %1, %10 ve %20');
+      if (!(old ? [0, 1, 8, 18] : [0, 1, 10, 20]).includes(percent) && !/IADE/.test(invoice.type) && !strange.has(percent)) {
+        strange.add(percent);
+        say('uyarı', `KDV %${percent}`, old ? '10 Temmuz 2023 öncesinde KDV oranları %1, %8 ve %18 idi' : '10 Temmuz 2023\'ten beri KDV oranları %1, %10 ve %20');
       }
       if (percent === 0 && !place && !/IADE/.test(invoice.type) && !text(node, 'TaxCategory/TaxExemptionReasonCode') && !text(node, 'TaxCategory/TaxExemptionReason')) say('uyarı', label, 'KDV alınmamış ama istisna sebebi yazılmamış');
     }
@@ -301,10 +304,14 @@ export interface Attachment {
   bytes: Uint8Array<ArrayBuffer>;
 }
 
-/** Belgeye gömülü dosyalar: görünüm şablonu, PDF, resim. */
+/**
+ * Belgeye gömülü dosyalar: görünüm şablonu, PDF, resim.
+ * İmza öğesinin içine bakılmaz. Orası imzanın kapsamadığı yerdir, sonradan konan bir şablon faturayı başka gösterebilir.
+ */
 export function attachments(root: Node): Attachment[] {
   const out: Attachment[] = [];
   const visit = (node: Node) => {
+    if (node.local === 'Signature' && node.uri === DS) return;
     if (node.local === 'EmbeddedDocumentBinaryObject') {
       const letters = node.text.replace(/\s+/g, '');
       if (/^[A-Za-z\d+/]+=*$/.test(letters)) {
