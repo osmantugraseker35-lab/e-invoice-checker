@@ -41,7 +41,7 @@ export class Frame {
     this.#height = 0;
     frame.style.width = `${this.#width}px`;
     frame.srcdoc = `${doctype}<meta http-equiv="Content-Security-Policy" content="${POLICY}">${html.slice(doctype.length)}${INSIDE}`;
-    this.#frame?.remove();
+    this.clear();
     this.#place.append(frame);
     this.#frame = frame;
   }
@@ -53,6 +53,11 @@ export class Frame {
     this.#frame.style.height = `${this.#height}px`;
     this.#frame.style.scale = String(scale);
     this.#place.style.height = `${this.#height * scale}px`;
+  }
+
+  clear(): void {
+    this.#frame?.remove();
+    this.#frame = undefined;
   }
 
   print(): void {

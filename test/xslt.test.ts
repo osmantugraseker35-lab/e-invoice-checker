@@ -89,3 +89,9 @@ test('xsl:message ve terminate', () => {
   assert.deepEqual(transform(sheet('<xsl:template match="/"><xsl:message>not</xsl:message></xsl:template>'), '<k/>').messages, ['not']);
   assert.throws(() => run('<xsl:template match="/"><xsl:message terminate="yes">dur</xsl:message></xsl:template>'), /dur/);
 });
+
+test('bitmeyen şablon durdurulur', () => {
+  assert.throws(() => run('<xsl:template match="/" name="a"><xsl:call-template name="a"/></xsl:template>'), /şablon bitmiyor/);
+  assert.throws(() => run('<xsl:template match="/" name="a"><xsl:call-template name="a"/><b/></xsl:template>'), /çok derin çağırıyor/);
+  assert.throws(() => run('<xsl:template match="/"><xsl:apply-templates select="//*"/></xsl:template><xsl:template match="*"><xsl:apply-templates select="//*"/><xsl:apply-templates select="//*"/></xsl:template>'), /çok derin çağırıyor|şablon bitmiyor/);
+});

@@ -63,9 +63,9 @@ function run(root: Node, stylesheet: string | Uint8Array): string {
   return serialize(result, { ...output, method: 'html' });
 }
 
-/** Belgenin yazdırılacak hâli. */
-export function render(root: Node): Page {
-  const own = attachments(root).find(looksLikeStylesheet);
+/** Belgenin yazdırılacak hâli. `template` yanlışsa belgenin şablonuna bakılmaz. */
+export function render(root: Node, template = true): Page {
+  const own = template ? attachments(root).find(looksLikeStylesheet) : undefined;
   if (!own) return { html: run(root, VIEW), own: false };
   try {
     return { html: run(root, own.bytes), own: true };
@@ -76,10 +76,10 @@ export function render(root: Node): Page {
 
 export type Verdict = 'geçerli' | 'geçersiz' | 'imzasız';
 
-export const verdict = ({ signatures }: Pick<Opened, 'signatures'>): Verdict => (!signatures.length ? 'imzasız' : signatures.every(({ valid }) => valid) ? 'geçerli' : 'geçersiz');
+export const verdict = ({ signatures }: { signatures: Pick<Signature, 'valid'>[] }): Verdict => (!signatures.length ? 'imzasız' : signatures.every(({ valid }) => valid) ? 'geçerli' : 'geçersiz');
 
 /** İmzalayanın satıcı olup olmadığı. Özel entegratör kendi mührüyle imzalar, bu yüzden hata değildir. */
-export function signedByOther({ invoice, signatures }: Pick<Opened, 'invoice' | 'signatures'>): string | undefined {
+export function signedByOther({ invoice, signatures }: Pick<Opened, 'invoice'> & { signatures: Pick<Signature, 'certificate'>[] }): string | undefined {
   const holder = signatures[0]?.certificate?.subject;
   if (!holder?.number || !invoice.supplier.id || holder.number === invoice.supplier.id) return undefined;
   return `imza satıcının değil, ${holder.name || holder.organization} (${holder.number}) adına`;

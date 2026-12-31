@@ -81,6 +81,8 @@ GİB'in yayımladığı imzalı örneklerin çoğunda belge özeti tutmuyor, lib
 
 Faturanın şablonu ve içindeki betik başkasının kodudur. Karekodu çizen betik çalışsın diye kapatılmaz, ama ayrı bir kökende, ağ bağlantısı kapalı bir çerçevede çalışır: sayfaya, öteki faturalara ve internete erişemez. Sayfanın kendisi de Content-Security-Policy ile yalnızca kendi dosyalarını yükleyebilir.
 
+Okuma, denetim ve çizim süre sınırıyla ayrı bir iş parçacığında yapılır. Bitmeyen bir şablon ya da imzaya konmuş ağır bir XPath sayfayı kilitlemez, 15 saniye sonra bırakılır.
+
 ## Sınırlar
 
 - Sertifikayı verenin güvenilirliğine ve iptal listelerine bakılmaz. "Geçerli" demek, belge o sertifikayla imzalanmış ve sonra değişmemiş demektir.

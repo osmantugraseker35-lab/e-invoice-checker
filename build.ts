@@ -2,7 +2,7 @@ import { copyFileSync, cpSync } from 'node:fs';
 import { type BuildOptions, build, context } from 'esbuild';
 
 const options: BuildOptions = {
-  entryPoints: ['web/sayfa.ts', 'web/sayfa.css'],
+  entryPoints: ['web/sayfa.ts', 'web/isci.ts', 'web/sayfa.css'],
   outdir: 'dist-sayfa',
   bundle: true,
   minify: true,

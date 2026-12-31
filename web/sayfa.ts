@@ -1,8 +1,7 @@
-import { type Failed, type Finding, type Opened, attachments, open, parse, render, repeats, signedByOther, unwrap, verdict } from '../src/index.ts';
+import { type Attachment, type Finding, repeats, signedByOther, verdict } from '../src/index.ts';
 import { Frame } from './cerceve.ts';
-
-/** Açılan belgelerin ağacı değil XML'i saklanır, binlerce fatura belleğe sığsın diye. */
-type Row = Omit<Opened, 'root'> & { repeated?: Finding };
+import type { Row } from './isci.ts';
+import { Helper } from './yardimci.ts';
 
 const find = <Kind extends HTMLElement>(id: string) => document.getElementById(id) as Kind;
 const picker = find<HTMLInputElement>('dosya');
@@ -18,10 +17,13 @@ const day = (date: string) => date.slice(0, 10).split('-').reverse().join('.');
 
 const STAMP = { geçerli: 'ASLI GİBİDİR', geçersiz: 'ASLI GİBİ DEĞİL', imzasız: 'İMZASIZ' };
 
+const helper = new Helper();
 let rows: Row[] = [];
+let repeated = new Map<Row, Finding>();
 let shown: Row | undefined;
 let page = '';
 let turn = 0;
+let slow: ReturnType<typeof setTimeout> | undefined;
 
 function make<Name extends keyof HTMLElementTagNameMap>(name: Name, text = '', kind = ''): HTMLElementTagNameMap[Name] {
   const element = document.createElement(name);
@@ -38,7 +40,10 @@ function save(name: string, data: BlobPart, type: string): void {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
-const findings = ({ invoice, repeated }: Row): Finding[] => (repeated ? [...invoice.findings, repeated] : invoice.findings);
+const findings = (row: Row): Finding[] => {
+  const again = repeated.get(row);
+  return again ? [...row.invoice.findings, again] : row.invoice.findings;
+};
 
 function summary(row: Row): string {
   const count = (wanted: string) => findings(row).filter(({ level }) => level === wanted).length;
@@ -49,7 +54,6 @@ function summary(row: Row): string {
 function show(row: Row): void {
   shown = row;
   const { invoice, signatures } = row;
-  const root = unwrap(parse(row.source))[row.part]!;
   sheet.hidden = false;
   find('belge-adi').textContent = [invoice.kind || 'Belge', invoice.id].filter(Boolean).join(' ');
 
@@ -84,29 +88,51 @@ function show(row: Row): void {
   );
   if (!found.length) find('bulgular').append(make('li', 'Satırlar, vergiler, toplamlar ve kimlik numaraları tutuyor.'));
 
-  const inner = attachments(root);
   find('ekler').replaceChildren();
-  if (inner.length) {
-    const names = make('ul');
-    inner.forEach(({ name, mime, bytes }, index) => {
-      const button = make('button', name || `ek ${index + 1}`);
-      button.type = 'button';
-      button.addEventListener('click', () => save(name || `ek-${index + 1}`, bytes, mime));
-      const item = make('li');
-      item.append(button);
-      names.append(item);
-    });
-    find('ekler').append(make('h3', 'İçindeki dosyalar'), names);
-  }
-
-  const view = render(root);
-  page = view.html;
-  const remark = find('gorunum');
-  remark.hidden = view.own;
-  remark.textContent = view.problem ? `Faturanın kendi görünüm şablonu çalışmadı (${view.problem}). Suret'in görünümü kullanıldı.` : 'Faturada görünüm şablonu yok. Suret\'in görünümü kullanıldı.';
-  frame.show(page);
-
+  find('gorunum').hidden = true;
+  frame.clear();
+  draw(row);
   list.querySelectorAll('tbody tr').forEach((line, index) => line.toggleAttribute('aria-current', rows[index] === row));
+}
+
+function files(inner: Attachment[]): void {
+  if (!inner.length) return;
+  const names = make('ul');
+  inner.forEach(({ name, mime, bytes }, index) => {
+    const label = name || `ek ${index + 1}`;
+    const button = make('button', label);
+    button.type = 'button';
+    button.addEventListener('click', () => save(label, bytes, mime));
+    const item = make('li');
+    item.append(button);
+    names.append(item);
+  });
+  find('ekler').replaceChildren(make('h3', 'İçindeki dosyalar'), names);
+}
+
+function draw(row: Row, own = true, problem = ''): void {
+  const say = (text: string) => {
+    find('gorunum').textContent = text;
+    find('gorunum').hidden = !text;
+  };
+  clearTimeout(slow);
+  slow = setTimeout(say, 700, 'Çiziliyor');
+  helper.ask({ source: row.source, part: row.part, own }, (answer) => {
+    clearTimeout(slow);
+    if (!answer) {
+      if (own) draw(row, false, 'çok uzun sürdü');
+      else say('Fatura çizilemedi.');
+      return;
+    }
+    if (!('page' in answer)) return;
+    page = answer.page.html;
+    const trouble = problem || answer.page.problem;
+    if (!trouble && answer.page.own) say('');
+    if (trouble) say(`Faturanın kendi görünüm şablonu çalışmadı (${trouble}). Suret'in görünümü kullanıldı.`);
+    else if (!answer.page.own) say("Faturada görünüm şablonu yok. Suret'in görünümü kullanıldı.");
+    files(answer.attachments);
+    frame.show(page);
+  });
 }
 
 function fill(): void {
@@ -140,44 +166,47 @@ interface Source {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-async function load(files: Source[], sample = ''): Promise<void> {
+function report(lines: string[], wrong: boolean): void {
+  status.className = wrong ? 'hata' : '';
+  status.textContent = lines.join('\n');
+}
+
+async function load(sources: Source[], sample = ''): Promise<void> {
   const mine = ++turn;
-  const next: Row[] = [];
-  const failed: Failed[] = [];
-  status.className = '';
-  status.textContent = '';
+  clearTimeout(slow);
+  report([], false);
   for (const button of samples) button.setAttribute('aria-pressed', String(button.dataset.ornek === sample));
-  let drawn = performance.now();
-  for (const file of files) {
-    let bytes: Uint8Array<ArrayBuffer>;
+  const next: Row[] = [];
+  const failed: string[] = [];
+  const files: { name: string; bytes: Uint8Array<ArrayBuffer> }[] = [];
+  for (const source of sources) {
     try {
-      bytes = new Uint8Array(await file.arrayBuffer());
+      files.push({ name: source.name, bytes: new Uint8Array(await source.arrayBuffer()) });
     } catch {
-      failed.push({ name: file.name, error: 'okunamadı' });
-      continue;
-    }
-    for await (const found of open(file.name, bytes)) {
-      if (mine !== turn) return;
-      if ('error' in found) failed.push(found);
-      else {
-        const { root: _, ...row } = found;
-        next.push(row);
-      }
-      if (performance.now() - drawn > 100) {
-        status.textContent = `${next.length} belge açıldı`;
-        await new Promise((done) => setTimeout(done));
-        drawn = performance.now();
-      }
+      failed.push(`${source.name} okunamadı`);
     }
   }
   if (mine !== turn) return;
-  status.className = failed.length ? 'hata' : '';
-  status.textContent = failed.map(({ name, error }) => `${name} açılamadı: ${error}`).join('\n');
-  if (!next.length) return;
-  rows = next;
-  for (const [row, repeated] of repeats(rows)) row.repeated = repeated;
-  fill();
-  show(rows[0]!);
+  const finish = () => {
+    report(failed, failed.length > 0);
+    if (!next.length) return;
+    rows = next;
+    repeated = repeats(rows);
+    fill();
+    show(rows[0]!);
+  };
+  report(['Açılıyor'], false);
+  helper.ask({ files }, (answer) => {
+    if (!answer) {
+      failed.push(next.length ? `${next.at(-1)?.name} dosyasından sonrası çok uzun sürdü, bırakıldı` : 'Dosya çok uzun sürdü, bırakıldı');
+      finish();
+    } else if ('rows' in answer) {
+      next.push(...answer.rows);
+      failed.push(...answer.failed.map(({ name, error }) => `${name} açılamadı: ${error}`));
+      if (answer.done) finish();
+      else report([`${next.length} belge açıldı`], false);
+    }
+  });
 }
 
 async function example(name: string): Promise<void> {

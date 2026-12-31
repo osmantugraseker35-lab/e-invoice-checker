@@ -57,8 +57,12 @@ interface Frame extends Context {
   run: Run;
 }
 
+/** Bir dönüşümde en çok bu kadar şablon çalışır. Büyük bir fatura birkaç bin şablonda biter. */
+const LIMIT = 5_000_000;
+
 interface Run {
   messages: string[];
+  calls: number;
   globals: Scope;
 }
 
@@ -99,9 +103,14 @@ class Local implements Scope {
 
 const NOTHING: Map<string, Value> = new Map();
 
+function count(run: Run) {
+  if (++run.calls > LIMIT) throw new XsltError('şablon bitmiyor, durduruldu');
+}
+
 function finish(tail: Tail | undefined, frame: Frame) {
   let next = tail;
   while (next) {
+    count(frame.run);
     const { scope, given } = frame;
     frame.scope = frame.run.globals;
     frame.given = next.given;
@@ -909,6 +918,7 @@ export class Stylesheet {
     const open = new Set<string>();
     const run: Run = {
       messages,
+      calls: 0,
       globals: {
         find: (name) => {
           const known = values.get(name);
@@ -941,7 +951,8 @@ export class Stylesheet {
     try {
       this.#one(frame, NOTHING, Number.POSITIVE_INFINITY);
     } catch (error) {
-      if (error instanceof RangeError && /call stack/i.test(error.message)) throw new XsltError('şablonlar birbirini çok derin çağırıyor');
+      // Firefox bunu RangeError olarak vermez.
+      if (error instanceof Error && /call stack|too much recursion/i.test(error.message)) throw new XsltError('şablonlar birbirini çok derin çağırıyor');
       throw error;
     }
     const output = this.#writes(frame.out.root);
