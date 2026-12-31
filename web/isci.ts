@@ -1,13 +1,14 @@
 import { SAMPLE } from '../ornek/kok.ts';
 import { type Attachment, type Opened, type Page, Trust, amounts, attachments, authority, items, open, parse, render, unwrap, verdict } from '../src/index.ts';
 import { type Cell, workbook } from './excel.ts';
+import { type Lang, language, setLanguage, t, tx } from '../src/dil.ts';
 
 /** Belgenin ağacı işçide kalmaz, XML'i saklanıp görünümü istenince yeniden okunur. Binlerce fatura belleğe böyle sığar. */
 export type Row = Pick<Opened, 'name' | 'source' | 'part' | 'invoice'> & { signatures: Omit<Opened['signatures'][number], 'node'>[] };
 
-export type Question = { files: { name: string; bytes: Uint8Array<ArrayBuffer> }[]; sample: boolean } | { source: Uint8Array<ArrayBuffer>; part: number; own: boolean }
+export type Question = { lang?: Lang } & ({ files: { name: string; bytes: Uint8Array<ArrayBuffer> }[]; sample: boolean } | { source: Uint8Array<ArrayBuffer>; part: number; own: boolean }
   /** `found`, belgenin bulguları, düz yazı. */
-  | { excel: { row: Row; found: string }[] };
+  | { excel: { row: Row; found: string }[] });
 
 export type Answer = { rows: Row[]; failed: { name: string; error: string }[]; done: boolean } | { page: Page; attachments: Attachment[] } | { excel: Uint8Array<ArrayBuffer> };
 
@@ -27,24 +28,24 @@ function excel(rows: { row: Row; found: string }[]): Uint8Array<ArrayBuffer> {
     const { net, vat, otherTaxes, inclusive } = amounts(root);
     invoices.push([
       date(invoice.date), invoice.id, invoice.kind, invoice.type, invoice.supplier.name, invoice.supplier.id, invoice.customer.name, invoice.customer.id,
-      net, vat, otherTaxes, inclusive, invoice.payable, invoice.currency, verdict(row), found, invoice.uuid, row.name,
+      net, vat, otherTaxes, inclusive, invoice.payable, invoice.currency, tx(verdict(row)), found, invoice.uuid, row.name,
     ]);
     items(root).forEach((item, i) => lines.push([
-      date(invoice.date), invoice.id, invoice.supplier.name, i + 1, item.code, item.name, item.quantity, UNITS[item.unit] ?? item.unit, item.price, item.discount, item.net, item.vatPercent, item.vat, invoice.currency,
+      date(invoice.date), invoice.id, invoice.supplier.name, i + 1, item.code, item.name, item.quantity, tx(UNITS[item.unit] ?? item.unit), item.price, item.discount, item.net, item.vatPercent, item.vat, invoice.currency,
     ]));
   }
   return workbook([
     {
-      name: 'Faturalar',
-      heads: [['Tarih', 11], ['No', 19], ['Tür', 12], ['Tip', 12], ['Satıcı', 34], ['Satıcı VKN', 13], ['Alıcı', 34], ['Alıcı VKN', 13], ['Vergisiz tutar', 14], ['KDV', 12], ['Diğer vergiler', 13], ['Vergiler dahil', 14], ['Ödenecek', 14], ['Para birimi', 11], ['İmza', 10], ['Bulgular', 50], ['ETTN', 38], ['Dosya', 30]],
+      name: tx('Faturalar'),
+      heads: [[t`Tarih`, 11], [t`No`, 19], [t`Tür`, 12], [t`Tip`, 12], [t`Satıcı`, 34], [t`Satıcı VKN`, 13], [t`Alıcı`, 34], [t`Alıcı VKN`, 13], [t`Vergisiz tutar`, 14], [t`KDV`, 12], [t`Diğer vergiler`, 13], [t`Vergiler dahil`, 14], [t`Ödenecek`, 14], [t`Para birimi`, 11], [t`İmza`, 10], [t`Bulgular`, 50], ['ETTN', 38], [t`Dosya`, 30]],
       rows: invoices,
     },
     {
-      name: 'Kalemler',
-      heads: [['Tarih', 11], ['Fatura no', 19], ['Satıcı', 34], ['Sıra', 7], ['Kod', 14], ['Mal ya da hizmet', 40], ['Miktar', 10], ['Birim', 8], ['Birim fiyat', 12], ['İskonto', 12], ['Tutar', 14], ['KDV %', 8], ['KDV', 12], ['Para birimi', 11]],
+      name: tx('Kalemler'),
+      heads: [[t`Tarih`, 11], [t`Fatura no`, 19], [t`Satıcı`, 34], [t`Sıra`, 7], [tx('Kod'), 14], [t`Mal ya da hizmet`, 40], [t`Miktar`, 10], [t`Birim`, 8], [t`Birim fiyat`, 12], [t`İskonto`, 12], [t`Tutar`, 14], [t`KDV %`, 8], [t`KDV`, 12], [t`Para birimi`, 11]],
       rows: lines,
     },
-  ]);
+  ], language() === 'en' ? 'd mmm yyyy' : undefined);
 }
 
 async function list(path: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
@@ -53,6 +54,7 @@ async function list(path: string): Promise<Uint8Array<ArrayBuffer> | undefined> 
 }
 
 addEventListener('message', async ({ data }: MessageEvent<Question>) => {
+  setLanguage(data.lang ?? 'tr');
   if ('excel' in data) return answer({ excel: excel(data.excel) });
   if ('source' in data) {
     const root = unwrap(parse(data.source))[data.part]!;

@@ -1,3 +1,4 @@
+import { t } from './dil.ts';
 interface Part {
   tag: number;
   /** Başlığıyla birlikte. */
@@ -9,15 +10,15 @@ function part(bytes: Uint8Array<ArrayBuffer>, at: number): [Part, next: number] 
   const tag = bytes[at];
   let length = bytes[at + 1];
   let from = at + 2;
-  if (tag === undefined || length === undefined || (tag & 31) === 31 || length === 0x80) throw new Error('sertifika bozuk');
+  if (tag === undefined || length === undefined || (tag & 31) === 31 || length === 0x80) throw new Error(t`sertifika bozuk`);
   if (length > 0x80) {
     const size = length & 0x7f;
-    if (size > 4) throw new Error('sertifika bozuk');
+    if (size > 4) throw new Error(t`sertifika bozuk`);
     length = 0;
     for (const byte of bytes.subarray(from, from + size)) length = length * 256 + byte;
     from += size;
   }
-  if (from + length > bytes.length) throw new Error('sertifika bozuk');
+  if (from + length > bytes.length) throw new Error(t`sertifika bozuk`);
   return [{ tag, all: bytes.subarray(at, from + length), body: bytes.subarray(from, from + length) }, from + length];
 }
 
@@ -114,7 +115,7 @@ export const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a
 function signature(whole: Part): Signed {
   const [body, method, value] = parts(whole);
   const [algorithm] = method ? parts(method) : [];
-  if (!body || !algorithm || value?.tag !== 3) throw new Error('sertifika bozuk');
+  if (!body || !algorithm || value?.tag !== 3) throw new Error(t`sertifika bozuk`);
   return { data: body.all, algorithm: oid(algorithm), value: value.body.subarray(1) };
 }
 
@@ -138,13 +139,13 @@ function extensions(whole: Part | undefined): Map<string, Extension> {
 export function certificate(bytes: Uint8Array<ArrayBuffer>): Certificate {
   const [whole] = part(bytes, 0);
   const [body] = parts(whole);
-  if (!body) throw new Error('sertifika bozuk');
+  if (!body) throw new Error(t`sertifika bozuk`);
   const fields = parts(body);
   if (fields[0]?.tag === 0xa0) fields.shift();
   const [serial, , issuer, dates, subject, key] = fields;
-  if (!serial || !issuer || !dates || !subject || !key) throw new Error('sertifika bozuk');
+  if (!serial || !issuer || !dates || !subject || !key) throw new Error(t`sertifika bozuk`);
   const [from, to] = parts(dates);
-  if (!from || !to) throw new Error('sertifika bozuk');
+  if (!from || !to) throw new Error(t`sertifika bozuk`);
   const [algorithm] = parts(key);
   const parameters = algorithm && parts(algorithm)[1];
   const extra = extensions(fields.find(({ tag }) => tag === 0xa3));
@@ -191,7 +192,7 @@ const METHODS: Record<string, ['RSASSA-PKCS1-v1_5' | 'ECDSA', string]> = {
 /** Sertifikayı ya da listeyi bu sağlayıcı mı imzalamış. */
 export async function signedBy({ data, algorithm, value }: Signed, issuer: Certificate): Promise<boolean> {
   const [name, hash] = METHODS[algorithm] ?? [];
-  if (!name || !hash) throw new Error(`desteklenmeyen sertifika imzası: ${algorithm}`);
+  if (!name || !hash) throw new Error(t`desteklenmeyen sertifika imzası: ${algorithm}`);
   if (name !== 'ECDSA') {
     const key = await crypto.subtle.importKey('spki', issuer.key, { name, hash }, false, ['verify']);
     return crypto.subtle.verify(name, key, value, data);
@@ -226,14 +227,14 @@ export interface List {
 export function list(bytes: Uint8Array<ArrayBuffer>): List {
   const [whole] = part(bytes, 0);
   const [body] = parts(whole);
-  if (!body) throw new Error('iptal listesi bozuk');
+  if (!body) throw new Error(t`iptal listesi bozuk`);
   const fields = parts(body);
   if (fields[0]?.tag === 2) fields.shift();
   const [, issuer, from, ...rest] = fields;
-  if (!issuer || !from) throw new Error('iptal listesi bozuk');
+  if (!issuer || !from) throw new Error(t`iptal listesi bozuk`);
   const next = rest[0]?.tag === 0x17 || rest[0]?.tag === 0x18 ? rest.shift() : undefined;
   // Bölünmüş ya da yalnızca değişenleri taşıyan listede adın olmaması bir şey göstermez.
-  if ([...extensions(rest.find(({ tag }) => tag === 0xa0)).values()].some(({ critical }) => critical)) throw new Error('iptal listesi eksik parça');
+  if ([...extensions(rest.find(({ tag }) => tag === 0xa0)).values()].some(({ critical }) => critical)) throw new Error(t`iptal listesi eksik parça`);
   const entries = new Map<string, Part[]>();
   const revoked = rest.find(({ tag }) => tag === 0x30);
   for (const entry of revoked ? parts(revoked) : []) {

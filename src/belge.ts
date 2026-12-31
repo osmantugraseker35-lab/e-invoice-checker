@@ -1,6 +1,6 @@
 import type { Node } from './dugum.ts';
 import { type Attachment, type Finding, type Invoice, attachments, inspect, unwrap } from './fatura.ts';
-import { VIEW } from './gorunum.ts';
+import { VIEW, viewEn } from './gorunum.ts';
 import { Trust } from './guven.ts';
 import { comparable } from './oran.ts';
 import { type Signature, signatures } from './imza.ts';
@@ -8,6 +8,7 @@ import { parse } from './xml.ts';
 import { Stylesheet, XSL } from './xslt.ts';
 import { serialize } from './yaz.ts';
 import { isZip, unzip } from './zip.ts';
+import { language, shortDate, t } from './dil.ts';
 
 export interface Opened {
   /** Dosyanın adı, arşivden çıktıysa arşivin adıyla birlikte. */
@@ -41,7 +42,7 @@ export const looksLikeStylesheet = ({ name, mime, bytes }: Attachment) => /\.xsl
 export async function* open(name: string, source: Uint8Array<ArrayBuffer>, trust = new Trust(), depth = 0): AsyncGenerator<Opened | Failed> {
   try {
     if (isZip(source)) {
-      if (depth > 2) throw new Error('arşiv içinde arşiv fazla derin');
+      if (depth > 2) throw new Error(t`arşiv içinde arşiv fazla derin`);
       let empty = true;
       for await (const entry of unzip(source, (inner) => /\.(?:xml|zip)$/i.test(inner) && !/(?:^|\/)(?:__MACOSX|\._)/.test(inner))) {
         empty = false;
@@ -49,11 +50,11 @@ export async function* open(name: string, source: Uint8Array<ArrayBuffer>, trust
         if (entry.bytes instanceof Error) yield { name: inner, error: entry.bytes.message };
         else yield* open(inner, entry.bytes, trust, depth + 1);
       }
-      if (empty) throw new Error('arşivde XML yok');
+      if (empty) throw new Error(t`arşivde XML yok`);
       return;
     }
     const roots = unwrap(parse(source));
-    if (!roots.length) throw new Error('zarfın içinde belge yok');
+    if (!roots.length) throw new Error(t`zarfın içinde belge yok`);
     for (const [part, root] of roots.entries()) yield { name, source, part, root, invoice: inspect(root), signatures: await signatures(root, trust) };
   } catch (error) {
     yield { name, error: reason(error) };
@@ -68,11 +69,12 @@ function run(root: Node, stylesheet: string | Uint8Array): string {
 /** Belgenin yazdırılacak hâli. `template` yanlışsa belgenin şablonuna bakılmaz. */
 export function render(root: Node, template = true): Page {
   const own = template ? attachments(root).find(looksLikeStylesheet) : undefined;
-  if (!own) return { html: run(root, VIEW), own: false };
+  const view = language() === 'en' ? viewEn() : VIEW;
+  if (!own) return { html: run(root, view), own: false };
   try {
     return { html: run(root, own.bytes), own: true };
   } catch (error) {
-    return { html: run(root, VIEW), own: false, problem: reason(error) };
+    return { html: run(root, view), own: false, problem: reason(error) };
   }
 }
 
@@ -102,7 +104,7 @@ export function verdict({ signatures }: { signatures: (Pick<Signature, 'valid' |
 export function signedByOther({ invoice, signatures }: Pick<Opened, 'invoice'> & { signatures: Pick<Signature, 'certificate'>[] }): string | undefined {
   const holder = signatures[0]?.certificate?.subject;
   if (!holder?.number || !invoice.supplier.id || holder.number === invoice.supplier.id) return undefined;
-  return `imza satıcının değil, ${holder.name || holder.organization} (${holder.number}) adına`;
+  return t`imza satıcının değil, ${holder.name || holder.organization} (${holder.number}) adına`;
 }
 
 /** Birden çok belgede yinelenen ETTN ve fatura numaraları. */
@@ -114,16 +116,15 @@ export function repeats<Kind extends Pick<Opened, 'name' | 'invoice'>>(list: Kin
       for (const opened of same) {
         if (out.has(opened)) continue;
         const others = same.filter((other) => other !== opened).map(({ name }) => name);
-        out.set(opened, { level: 'uyarı', place: 'Yineleme', text: `aynı ${what} başka dosyada da var: ${others.join(', ')}` });
+        out.set(opened, { level: 'uyarı', place: t`Yineleme`, text: t`aynı ${what} başka dosyada da var: ${others.join(', ')}` });
       }
     }
   };
   check('ETTN', ({ invoice }) => invoice.uuid.toLowerCase());
-  check('fatura numarası', ({ invoice }) => (invoice.id && invoice.supplier.id ? `${invoice.kind} ${invoice.supplier.id} ${invoice.id}` : ''));
+  check(t`fatura numarası`, ({ invoice }) => (invoice.id && invoice.supplier.id ? `${invoice.kind} ${invoice.supplier.id} ${invoice.id}` : ''));
   return out;
 }
 
-const day = (date: string) => date.slice(0, 10).split('-').reverse().join('.');
 
 /**
  * Aynı satıcının aynı ürünü farklı oranla sattığı yerler, tek faturanın satırları arasında da.
@@ -145,9 +146,9 @@ export function rateClashes<Kind extends Pick<Opened, 'invoice'>>(list: Kind[]):
       if (!other) continue;
       said.add(opened);
       const text = own
-        ? `Aynı ürün bu faturada ${sold.line}. satırda %${sold.rate}, ${own.sold.line}. satırda %${own.sold.rate}.`
-        : `Aynı ürün ${day(other.opened.invoice.date)} tarihli faturada %${other.sold.rate}, burada %${sold.rate}.`;
-      out.set(opened, [...(out.get(opened) ?? []), { level: 'uyarı', place: sold.name || 'Ürün', text }]);
+        ? t`Aynı ürün bu faturada ${sold.line}. satırda %${sold.rate}, ${own.sold.line}. satırda %${own.sold.rate}.`
+        : t`Aynı ürün ${shortDate(other.opened.invoice.date)} tarihli faturada %${other.sold.rate}, burada %${sold.rate}.`;
+      out.set(opened, [...(out.get(opened) ?? []), { level: 'uyarı', place: sold.name || t`Ürün`, text }]);
     }
   }
   return out;

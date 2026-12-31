@@ -1,3 +1,4 @@
+import { t } from './dil.ts';
 /** Açılınca kabul edilecek en büyük dosya. Birkaç kilobaytlık bir zip gigabaytlar tutabilir. */
 const LIMIT = 64 * 1024 * 1024;
 const WHOLE = 32 * LIMIT;
@@ -24,7 +25,7 @@ async function inflate(packed: Uint8Array<ArrayBuffer>): Promise<Uint8Array<Arra
     size += value.length;
     if (size > LIMIT) {
       await reader.cancel();
-      throw new ZipError('açılınca çok büyük');
+      throw new ZipError(t`açılınca çok büyük`);
     }
     parts.push(value);
   }
@@ -51,13 +52,13 @@ export async function* unzip(bytes: Uint8Array<ArrayBuffer>, wanted: (name: stri
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   let end = bytes.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
-  if (end < 0) throw new ZipError('arşivin sonu yok, dosya yarım kalmış olabilir');
+  if (end < 0) throw new ZipError(t`arşivin sonu yok, dosya yarım kalmış olabilir`);
   const count = view.getUint16(end + 10, true);
   let at = view.getUint32(end + 16, true);
-  if (count === 0xffff || at === 0xffffffff) throw new ZipError('ZIP64 arşivler desteklenmiyor');
+  if (count === 0xffff || at === 0xffffffff) throw new ZipError(t`ZIP64 arşivler desteklenmiyor`);
   let left = WHOLE;
   for (let index = 0; index < count; index++) {
-    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) throw new ZipError('arşivin dizini bozuk');
+    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) throw new ZipError(t`arşivin dizini bozuk`);
     const flags = view.getUint16(at + 8, true);
     const method = view.getUint16(at + 10, true);
     const packed = view.getUint32(at + 20, true);
@@ -69,19 +70,19 @@ export async function* unzip(bytes: Uint8Array<ArrayBuffer>, wanted: (name: stri
     if (name.endsWith('/') || !wanted(name)) continue;
     let whole: Entry['bytes'];
     try {
-      if (flags & 1) throw new ZipError('parolalı');
-      if (method !== 0 && method !== 8) throw new ZipError('bilinmeyen bir yöntemle sıkıştırılmış');
-      if (start + 30 > bytes.length) throw new ZipError('arşivdeki yeri yanlış');
+      if (flags & 1) throw new ZipError(t`parolalı`);
+      if (method !== 0 && method !== 8) throw new ZipError(t`bilinmeyen bir yöntemle sıkıştırılmış`);
+      if (start + 30 > bytes.length) throw new ZipError(t`arşivdeki yeri yanlış`);
       const from = start + 30 + view.getUint16(start + 26, true) + view.getUint16(start + 28, true);
-      if (from + packed > bytes.length) throw new ZipError('yarım kalmış');
+      if (from + packed > bytes.length) throw new ZipError(t`yarım kalmış`);
       const data = bytes.slice(from, from + packed);
       whole = method ? await inflate(data) : data;
     } catch (error) {
-      yield { name, bytes: error instanceof ZipError ? error : new ZipError('arşivde bozulmuş') };
+      yield { name, bytes: error instanceof ZipError ? error : new ZipError(t`arşivde bozulmuş`) };
       continue;
     }
     left -= whole.length;
-    if (left < 0) throw new ZipError('arşiv açılınca çok büyük');
+    if (left < 0) throw new ZipError(t`arşiv açılınca çok büyük`);
     yield { name, bytes: whole };
   }
 }

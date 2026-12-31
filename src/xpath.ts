@@ -1,5 +1,6 @@
 import { compare, Node } from './dugum.ts';
 import { numeral } from './sayi.ts';
+import { t } from './dil.ts';
 
 export type Value = Node[] | string | number | boolean;
 
@@ -105,7 +106,7 @@ function scan(source: string): Token[] {
   while (source.slice(at).trim()) {
     TOKEN.lastIndex = at;
     const groups = TOKEN.exec(source)?.groups;
-    if (!groups) throw new XPathError(`\`${source}\`: ${source.slice(at).trim()[0]} beklenmiyordu`);
+    if (!groups) throw new XPathError(t`\`${source}\`: ${source.slice(at).trim()[0]} beklenmiyordu`);
     at = TOKEN.lastIndex;
     const [kind, text] = Object.entries(groups).find(([, text]) => text !== undefined) as [Token['kind'], string];
     const last = out.at(-1);
@@ -142,7 +143,7 @@ class Reader {
 
   fail(): never {
     const { text, kind } = this.now;
-    throw new XPathError(`\`${this.source}\`: ${kind === 'end' ? 'ifade yarım kalmış' : `\`${text}\` beklenmiyordu`}`);
+    throw new XPathError(`\`${this.source}\`: ${kind === 'end' ? t`ifade yarım kalmış` : t`\`${text}\` beklenmiyordu`}`);
   }
 
   is(text: string): boolean {
@@ -160,7 +161,7 @@ class Reader {
   }
 
   uri(prefix: string): string {
-    return this.resolve(prefix) ?? raise(`\`${this.source}\`: ${prefix} ön eki tanımlı değil`);
+    return this.resolve(prefix) ?? raise(t`\`${this.source}\`: ${prefix} ön eki tanımlı değil`);
   }
 
   name(text: string): string {
@@ -317,8 +318,8 @@ export function toBoolean(value: Value): boolean {
   return typeof value === 'number' ? value !== 0 && !Number.isNaN(value) : Boolean(value);
 }
 
-export function toNodes(value: Value, what = 'ifade'): Node[] {
-  return typeof value === 'object' ? value : raise(`${what} düğüm kümesi değil`);
+export function toNodes(value: Value, what = t`ifade`): Node[] {
+  return typeof value === 'object' ? value : raise(t`${what} düğüm kümesi değil`);
 }
 
 /** Belge sırasına dizer, yinelenenleri atar. */
@@ -586,14 +587,14 @@ export function compile(tree: Tree, library: Library): Expression {
     }
     case 'variable': {
       const { name } = tree;
-      return (context) => context.scope.find(name) ?? raise(`$${name} tanımlı değil`);
+      return (context) => context.scope.find(name) ?? raise(t`$${name} tanımlı değil`);
     }
     case 'call': {
       const { name } = tree;
       const args = tree.args.map((arg) => compile(arg, library));
       const work = library.get(name);
       // Bilinmeyen işlev ancak çağrılırsa hatadır, şablonlar bunu `function-available` ile dener.
-      if (!work) return () => raise(`${name}() işlevi yok`);
+      if (!work) return () => raise(t`${name}() işlevi yok`);
       return (context) => work(context, args.map((arg) => arg(context)));
     }
     case 'negate': {
@@ -639,7 +640,7 @@ export function compile(tree: Tree, library: Library): Expression {
     case 'mod':
       return (context) => toNumber(left(context)) % toNumber(right(context));
     case '|':
-      return (context) => arrange([...toNodes(left(context), '`|` solu'), ...toNodes(right(context), '`|` sağı')]);
+      return (context) => arrange([...toNodes(left(context), '`|` solu'), ...toNodes(right(context), t`\`|\` sağı`)]);
     default: {
       const test = LESS[tree.op] as (a: number, b: number) => boolean;
       return (context) => ordered(left(context), right(context), test);
@@ -661,13 +662,13 @@ type Match = (node: Node, context: Context) => boolean;
 /** `a/b[1]//c` kalıbı sağdan sola, düğümden köke doğru denenir. */
 export function patterns(tree: Tree, library: Library): Pattern[] {
   if (tree.op === '|') return [...patterns(tree.left, library), ...patterns(tree.right, library)];
-  const path = tree.op === 'call' ? { from: tree, steps: [] } : tree.op === 'path' ? tree : raise('geçersiz kalıp');
+  const path = tree.op === 'call' ? { from: tree, steps: [] } : tree.op === 'path' ? tree : raise(t`geçersiz kalıp`);
   const { from, steps } = path;
   let match: Match;
   if (from === 'here') match = () => true;
   else if (from === 'root') match = (node) => node.kind === 'root';
   else {
-    if (from.op !== 'call' || !/^(?:id|key)$/.test(from.name)) raise('kalıp yalnızca id() ya da key() ile başlayabilir');
+    if (from.op !== 'call' || !/^(?:id|key)$/.test(from.name)) raise(t`kalıp yalnızca id() ya da key() ile başlayabilir`);
     const set = compile(from, library);
     match = (node, context) => toNodes(set({ ...context, node, current: node })).includes(node);
   }
@@ -682,7 +683,7 @@ export function patterns(tree: Tree, library: Library): Pattern[] {
       };
       continue;
     }
-    if (step.axis !== 'child' && step.axis !== 'attribute') raise(`kalıpta ${step.axis} ekseni olamaz`);
+    if (step.axis !== 'child' && step.axis !== 'attribute') raise(t`kalıpta ${step.axis} ekseni olamaz`);
     const own = single(step, library);
     const any = free && before === match && step === steps[0];
     match = any ? own : (node, context) => own(node, context) && node.parent !== undefined && before(node.parent, context);
@@ -718,17 +719,17 @@ const points = (text: string) => (/[\ud800-\udfff]/.test(text) ? [...text] : und
 const round = (value: number) => (Number.isFinite(value) ? Math.floor(value + 0.5) : value);
 
 function arity(name: string, low: number, high: number, work: (context: Context, args: Value[]) => Value): [string, (context: Context, args: Value[]) => Value] {
-  return [name, (context, args) => (args.length < low || args.length > high ? raise(`${name}() ${args.length} değişken alamaz`) : work(context, args))];
+  return [name, (context, args) => (args.length < low || args.length > high ? raise(t`${name}() ${args.length} değişken alamaz`) : work(context, args))];
 }
 
 const text = (args: Value[], at: number) => toText(args[at] as Value);
 /** Değişken verilmezse bağlam düğümü. */
-const subject = ({ node }: Context, args: Value[], name: string) => (args.length ? toNodes(args[0] as Value, `${name}() değişkeni`)[0] : node);
+const subject = ({ node }: Context, args: Value[], name: string) => (args.length ? toNodes(args[0] as Value, t`${name}() değişkeni`)[0] : node);
 
 export const core: Library = new Map([
   arity('last', 0, 0, ({ size }) => size),
   arity('position', 0, 0, ({ position }) => position),
-  arity('count', 1, 1, (_, [nodes]) => toNodes(nodes as Value, 'count() değişkeni').length),
+  arity('count', 1, 1, (_, [nodes]) => toNodes(nodes as Value, t`count() değişkeni`).length),
   arity('id', 1, 1, () => []),
   arity('local-name', 0, 1, (context, args) => subject(context, args, 'local-name')?.local ?? ''),
   arity('namespace-uri', 0, 1, (context, args) => subject(context, args, 'namespace-uri')?.uri ?? ''),
@@ -781,7 +782,7 @@ export const core: Library = new Map([
     return false;
   }),
   arity('number', 0, 1, ({ node }, args) => (args.length ? toNumber(args[0] as Value) : parsed(node.text))),
-  arity('sum', 1, 1, (_, [nodes]) => toNodes(nodes as Value, 'sum() değişkeni').reduce((sum, node) => sum + parsed(node.text), 0)),
+  arity('sum', 1, 1, (_, [nodes]) => toNodes(nodes as Value, t`sum() değişkeni`).reduce((sum, node) => sum + parsed(node.text), 0)),
   arity('floor', 1, 1, (_, [value]) => Math.floor(toNumber(value as Value))),
   arity('ceiling', 1, 1, (_, [value]) => Math.ceil(toNumber(value as Value))),
   arity('round', 1, 1, (_, [value]) => round(toNumber(value as Value))),

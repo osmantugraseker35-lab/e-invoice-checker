@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::IconExtWindows;
 use tao::window::{Icon, WindowBuilder};
 use wry::http::{Request, Response};
@@ -58,20 +58,27 @@ fn busy(error: &str) -> bool {
 }
 
 fn explain(error: &str) -> String {
-    let reason = if wry::webview_version().is_err() {
-        "Bu program Microsoft Edge WebView2 ister. Windows 11'de hazır gelir, Windows 10'da \
-         https://go.microsoft.com/fwlink/p/?LinkId=2124703 adresinden kurulabilir."
+    let (english, turkish) = if wry::webview_version().is_err() {
+        (
+            "This program needs Microsoft Edge WebView2. It ships with Windows 11; on Windows 10 install it from \
+             https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            "Bu program Microsoft Edge WebView2 ister. Windows 11'de hazır gelir, Windows 10'da yukarıdaki adresten kurulabilir.",
+        )
     } else if busy(error) {
-        "Program zaten açık ya da arka planda tam kapanmamış olabilir. Pencerelerini kapatıp birkaç saniye \
-         sonra yeniden deneyin; olmazsa bilgisayarı yeniden başlatın."
+        (
+            "The program may already be open, or still closing in the background. Close its windows, wait a few \
+             seconds and try again; if that fails, restart the computer.",
+            "Program zaten açık ya da arka planda tam kapanmamış olabilir. Pencerelerini kapatıp birkaç saniye \
+             sonra yeniden deneyin; olmazsa bilgisayarı yeniden başlatın.",
+        )
     } else {
-        "Beklenmeyen bir sorun çıktı. Bilgisayarı yeniden başlatıp bir daha deneyin."
+        ("Something unexpected went wrong. Restart the computer and try again.", "Beklenmeyen bir sorun çıktı. Bilgisayarı yeniden başlatıp bir daha deneyin.")
     };
-    format!("Pencere açılamadı.\n\n{reason}\n\nAyrıntı: {error}")
+    format!("The window could not be opened.\n{english}\n\nPencere açılamadı.\n{turkish}\n\n{error}")
 }
 
 fn run(exe: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     // Kayıtlar exe nereden açılırsa açılsın aynı yerde durur.
     let data = std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("osmantugraseker35-lab").join(NAME));
     let mut context = WebContext::new(data);
@@ -85,6 +92,7 @@ fn run(exe: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
             .build(&event_loop)?;
         let origin = format!("http://{NAME}.localhost/");
         let popup_origin = origin.clone();
+        let titles = event_loop.create_proxy();
         let built = WebViewBuilder::new_with_web_context(&mut context)
             .with_asynchronous_custom_protocol(NAME.into(), |_, request, responder| {
                 let path = asset_path(&request);
@@ -106,6 +114,10 @@ fn run(exe: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
             })
             .with_url(format!("{NAME}://localhost/index.html"))
             .with_clipboard(true)
+            // Pencerenin adı sayfanın diline uyar: İngilizcede E-Invoice Checker, Türkçede suret.
+            .with_document_title_changed_handler(move |title| {
+                let _ = titles.send_event(title.split(':').next().unwrap_or(TITLE).to_owned());
+            })
             // "Bağlantıyı kopyala" web'dekiyle aynı, başkasının da açabileceği adresi versin.
             .with_initialization_script(concat!(
                 "if (navigator.clipboard) { const write = navigator.clipboard.writeText.bind(navigator.clipboard);",
@@ -145,6 +157,7 @@ fn run(exe: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
 
     let mut closing = false;
     event_loop.run(move |event, _, control| match event {
+        Event::UserEvent(title) => window.set_title(&title),
         // Sayfa bekleyen kaydını "pagehide" ile yazar. Sayfa açıkken gönderilir ki IndexedDB yazması da bitebilsin.
         Event::WindowEvent { event: WindowEvent::CloseRequested, .. } if !closing => {
             closing = true;

@@ -40,14 +40,14 @@ const RELATIONS = 'http://schemas.openxmlformats.org/officeDocument/2006/relatio
 const relations = (list: [kind: string, target: string][]) =>
   `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([kind, target], i) => `<Relationship Id="r${i + 1}" Type="${RELATIONS}/${kind}" Target="${target}"/>`).join('')}</Relationships>`;
 
-export function workbook(sheets: Sheet[]): Uint8Array<ArrayBuffer> {
+export function workbook(sheets: Sheet[], dates = 'dd\\.mm\\.yyyy'): Uint8Array<ArrayBuffer> {
   const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
   const files: Record<string, string> = {
     '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="${type}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${type}.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/sayfa${i + 1}.xml" ContentType="${type}.worksheet+xml"/>`).join('')}</Types>`,
     '_rels/.rels': relations([['officeDocument', 'xl/workbook.xml']]),
     'xl/workbook.xml': `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${RELATIONS}"><sheets>${sheets.map(({ name }, i) => `<sheet name="${escape(name)}" sheetId="${i + 1}" r:id="r${i + 1}"/>`).join('')}</sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': relations([...sheets.map((_, i): [string, string] => ['worksheet', `sayfa${i + 1}.xml`]), ['styles', 'styles.xml']]),
-    'xl/styles.xml': STYLES,
+    'xl/styles.xml': STYLES.replace('dd\\.mm\\.yyyy', dates),
   };
   sheets.forEach((sheet, i) => (files[`xl/sayfa${i + 1}.xml`] = sheetXml(sheet)));
   const encoder = new TextEncoder();

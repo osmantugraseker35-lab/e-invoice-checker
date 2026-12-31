@@ -26,7 +26,8 @@
     color-scheme: light;
   }
 
-  #tema {
+  #tema,
+  #dil {
     display: none;
   }
 }
@@ -39,6 +40,14 @@ body {
   margin: 0;
   background: var(--yaprak);
   color: var(--karbon);
+}
+
+html[lang='en']:not([data-hazir]) body {
+  visibility: hidden;
+}
+
+html[lang='en'] body.surukle::after {
+  content: 'Drop to open';
 }
 
 body.surukle::after {
@@ -65,7 +74,7 @@ footer {
 
 header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34rem);
   gap: 0.25rem 2rem;
   align-items: end;
   padding-block: 1.5rem 1rem;
@@ -111,6 +120,7 @@ h3 {
 .ornekler {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0 1rem;
 }
@@ -147,6 +157,7 @@ button:active {
 
 .ornekler button,
 #tema,
+#dil,
 #csv,
 #ekler button {
   padding: 0;
@@ -157,6 +168,7 @@ button:active {
 
 .ornekler button:hover,
 #tema:hover,
+#dil:hover,
 #csv:hover,
 #ekler button:hover {
   background: none;
@@ -192,6 +204,11 @@ a {
 
 .hata {
   color: var(--kirmizi);
+}
+
+.secim {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .yan {
@@ -427,6 +444,10 @@ footer {
 
   .yan {
     align-items: flex-start;
+  }
+
+  .ornekler {
+    justify-content: flex-start;
   }
 
   .suret {

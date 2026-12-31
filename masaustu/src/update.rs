@@ -37,6 +37,16 @@ fn base() -> String {
     }
 }
 
+/// Depo ve exe adı değişti; eski adla yayımlanan dosya da bu programındır.
+fn names(name: &str) -> impl Iterator<Item = &str> {
+    let old = match name {
+        "e-invoice-checker" => Some("suret"),
+        "print-check" => Some("baski-kontrol"),
+        _ => None,
+    };
+    std::iter::once(name).chain(old)
+}
+
 pub fn parse(json: &[u8], name: &str) -> io::Result<Release> {
     let bad = || io::Error::other("surum.json okunamadı");
     let value: serde_json::Value = serde_json::from_slice(json).map_err(|_| bad())?;
@@ -44,7 +54,7 @@ pub fn parse(json: &[u8], name: &str) -> io::Result<Release> {
     let size = value["boyut"].as_u64().ok_or_else(bad)?;
     let release = Release { version: text("surum")?, file: text("dosya")?, size, sha256: text("sha256")? };
     let hex = release.sha256.len() == 64 && release.sha256.bytes().all(|b| b.is_ascii_hexdigit());
-    if release.file != format!("{name}.exe") || numbers(&release.version).is_none() || !hex {
+    if !names(name).any(|own| release.file == format!("{own}.exe")) || numbers(&release.version).is_none() || !hex {
         return Err(bad());
     }
     Ok(release)
@@ -340,6 +350,29 @@ mod tests {
         let (_, exe) = run("don", "0.2.0", NEW, true);
         assert!(rollback(&exe));
         assert_eq!(fs::read(&exe).unwrap(), b"eski surum");
+    }
+
+    #[test]
+    fn accepts_old_and_new_exe_name_only() {
+        for (name, old) in [("e-invoice-checker", "suret"), ("print-check", "baski-kontrol")] {
+            for file in [name, old] {
+                let release = parse(&manifest(file, "1.0.0", NEW), name).unwrap();
+                assert_eq!(release.file, format!("{file}.exe"));
+            }
+            assert!(parse(&manifest("baska", "1.0.0", NEW), name).is_err());
+        }
+        assert!(parse(&manifest("suret", "1.0.0", NEW), "print-check").is_err());
+    }
+
+    #[test]
+    fn old_name_still_has_to_match_hash() {
+        let exe = folder("eskiad").join("eskiad.exe");
+        let json = manifest("suret", "0.2.0", NEW);
+        let mut fetch = |url: &str, sink: &mut dyn Write| {
+            sink.write_all(if url.ends_with("surum.json") { &json } else { &b"bozuk bayt"[..] })
+        };
+        assert!(update("e-invoice-checker", &exe, "0.1.0", &mut fetch, &|_| true).is_err());
+        untouched(&exe);
     }
 
     #[test]

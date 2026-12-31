@@ -1,4 +1,5 @@
 import { CHANGES, GROUPS, type Group } from './oranlar.ts';
+import { t, tx } from './dil.ts';
 
 const UNITS = 'kg|gr|g|gram|lt|litre|l|ml|cl';
 /** Miktar yazıldıysa yanında durabilen ambalaj sözcükleri. Miktarsız "süt şişe" boş şişe de olabilir. */
@@ -46,8 +47,8 @@ export function unusualRates(sold: Sold[], date: string): { place: string; text:
   return [...Map.groupBy(odd, ({ group, rate }) => `${group.label} ${rate}`).values()].map((same) => {
     const { group, rate, line } = same[0]!;
     return {
-      place: same.length === 1 ? `${line}. satır` : `${same.length} satır`,
-      text: `${group.label} genelde %${group.rate} KDV'li, burada %${rate} yazıyor. Kontrol et.`,
+      place: same.length === 1 ? t`${line}. satır` : t`${same.length} satır`,
+      text: t`${tx(group.label)} genelde %${group.rate} KDV'li, burada %${rate} yazıyor. Kontrol et.`,
     };
   });
 }

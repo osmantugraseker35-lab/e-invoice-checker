@@ -1,4 +1,5 @@
 export interface Check {
+  lang?: 'tr' | 'en';
   leaf: Uint8Array;
   chain: Uint8Array[];
   roots: Uint8Array[];

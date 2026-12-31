@@ -1,11 +1,12 @@
 import { Node, number, XML } from './dugum.ts';
+import { t } from './dil.ts';
 
 export class XmlError extends Error {
   readonly line: number;
   readonly column: number;
 
   constructor(message: string, line: number, column: number) {
-    super(`${line}. satır ${column}. sütun: ${message}`);
+    super(t`${line}. satır ${column}. sütun: ${message}`);
     this.name = 'XmlError';
     this.line = line;
     this.column = column;
@@ -40,8 +41,8 @@ export function decode(bytes: Uint8Array): string {
   try {
     return new TextDecoder(label, { fatal: true }).decode(bytes);
   } catch (error) {
-    if (error instanceof RangeError) throw new XmlError(`tanınmayan kodlama: ${label}`, 1, 1);
-    throw new XmlError(`dosya ${label} kodlamasında değil`, 1, 1);
+    if (error instanceof RangeError) throw new XmlError(t`tanınmayan kodlama: ${label}`, 1, 1);
+    throw new XmlError(t`dosya ${label} kodlamasında değil`, 1, 1);
   }
 }
 
@@ -62,7 +63,7 @@ class Parser {
   fail(message: string, at = this.at): never {
     const before = this.source.slice(0, at);
     const line = before.split('\n').length;
-    throw new XmlError(this.open.length ? `${message} (&${this.open[0]}; içinde)` : message, line, at - before.lastIndexOf('\n'));
+    throw new XmlError(this.open.length ? t`${message} (&${this.open[0]}; içinde)` : message, line, at - before.lastIndexOf('\n'));
   }
 
   eat(text: string): boolean {
@@ -72,7 +73,7 @@ class Parser {
   }
 
   need(text: string) {
-    if (!this.eat(text)) this.fail(`\`${text}\` bekleniyordu`);
+    if (!this.eat(text)) this.fail(t`\`${text}\` bekleniyordu`);
   }
 
   space(required = false): boolean {
@@ -80,21 +81,21 @@ class Parser {
     SPACE.exec(this.source);
     const found = SPACE.lastIndex > this.at;
     this.at = SPACE.lastIndex;
-    if (required && !found) this.fail('boşluk bekleniyordu');
+    if (required && !found) this.fail(t`boşluk bekleniyordu`);
     return found;
   }
 
   name(): string {
     NAME.lastIndex = this.at;
     const found = NAME.exec(this.source)?.[0];
-    if (!found) this.fail('ad bekleniyordu');
+    if (!found) this.fail(t`ad bekleniyordu`);
     this.at += found.length;
     return found;
   }
 
   until(end: string, what: string): string {
     const to = this.source.indexOf(end, this.at);
-    if (to < 0) this.fail(`${what} kapanmamış`);
+    if (to < 0) this.fail(t`${what} kapanmamış`);
     const text = this.source.slice(this.at, to);
     this.at = to + end.length;
     return text;
@@ -102,14 +103,14 @@ class Parser {
 
   quoted(): string {
     const quote = this.source[this.at];
-    if (quote !== '"' && quote !== "'") this.fail('tırnak bekleniyordu');
+    if (quote !== '"' && quote !== "'") this.fail(t`tırnak bekleniyordu`);
     this.at++;
-    return this.until(quote, 'tırnak');
+    return this.until(quote, t`tırnak`);
   }
 
   document(): Node {
     const root = new Node('root');
-    if (/^<\?xml[ \t\n]/.test(this.source)) this.until('?>', 'XML bildirimi');
+    if (/^<\?xml[ \t\n]/.test(this.source)) this.until('?>', t`XML bildirimi`);
     let element = false;
     let doctype = false;
     while (this.space(), this.at < this.source.length) {
@@ -121,24 +122,24 @@ class Parser {
       } else if (this.source[this.at] === '<' && !element) {
         this.content(root, true);
         element = true;
-      } else this.fail(element ? 'kök öğeden sonra içerik var' : '`<` bekleniyordu');
+      } else this.fail(element ? t`kök öğeden sonra içerik var` : t`\`<\` bekleniyordu`);
     }
-    if (!element) this.fail('belge boş');
+    if (!element) this.fail(t`belge boş`);
     return root;
   }
 
   comment(parent: Node) {
     const from = this.at;
     const text = this.until('--', 'yorum');
-    if (!this.eat('>')) this.fail('yorumda `--` geçemez', from + text.length);
+    if (!this.eat('>')) this.fail(t`yorumda \`--\` geçemez`, from + text.length);
     parent.append(new Node('comment', '', '', this.checked(text, from)));
   }
 
   instruction(parent: Node) {
     const name = this.name();
-    if (name.toLowerCase() === 'xml') this.fail('XML bildirimi yalnızca dosyanın başında olabilir');
+    if (name.toLowerCase() === 'xml') this.fail(t`XML bildirimi yalnızca dosyanın başında olabilir`);
     if (!this.source.startsWith('?>', this.at)) this.space(true);
-    parent.append(new Node('instruction', name, '', this.until('?>', 'işleme yönergesi')));
+    parent.append(new Node('instruction', name, '', this.until('?>', t`işleme yönergesi`)));
   }
 
   /** İç alt kümeden yalnızca varlık tanımları alınır. Dış varlık hiç okunmaz. */
@@ -160,17 +161,17 @@ class Parser {
     if (this.eat('[')) {
       while (this.space(), !this.eat(']')) {
         if (this.eat('<!--')) this.until('-->', 'yorum');
-        else if (this.eat('<?')) this.until('?>', 'işleme yönergesi');
+        else if (this.eat('<?')) this.until('?>', t`işleme yönergesi`);
         else if (this.eat('<!ENTITY')) this.entity();
         else if (this.eat('<!')) {
           while (!this.eat('>')) {
             const next = this.source[this.at];
-            if (next === undefined) this.fail('bildirim kapanmamış');
+            if (next === undefined) this.fail(t`bildirim kapanmamış`);
             if (next === '"' || next === "'") this.quoted();
             else this.at++;
           }
-        } else if (this.eat('%')) this.until(';', 'parametre varlığı');
-        else this.fail('bildirim bekleniyordu');
+        } else if (this.eat('%')) this.until(';', t`parametre varlığı`);
+        else this.fail(t`bildirim bekleniyordu`);
       }
     }
     this.space();
@@ -188,14 +189,14 @@ class Parser {
       const text = this.quoted().replace(/&#(x[\da-fA-F]+|\d+);/g, (_, code: string) => this.character(code));
       if (!parameter && !this.entities.has(name)) this.entities.set(name, text);
     }
-    this.until('>', 'varlık tanımı');
+    this.until('>', t`varlık tanımı`);
   }
 
   character(code: string): string {
     const point = code[0] === 'x' ? Number.parseInt(code.slice(1), 16) : Number.parseInt(code, 10);
-    if (!(point <= 0x10ffff) || (point >= 0xd800 && point < 0xe000)) this.fail(`geçersiz karakter: &#${code};`);
+    if (!(point <= 0x10ffff) || (point >= 0xd800 && point < 0xe000)) this.fail(t`geçersiz karakter: &#${code};`);
     const text = String.fromCodePoint(point);
-    if (FORBIDDEN.test(text)) this.fail(`geçersiz karakter: &#${code};`);
+    if (FORBIDDEN.test(text)) this.fail(t`geçersiz karakter: &#${code};`);
     return text;
   }
 
@@ -203,8 +204,8 @@ class Parser {
   reference(): { text: string; name?: string } {
     const from = this.at - 1;
     if (this.eat('#')) {
-      const code = this.until(';', 'karakter başvurusu');
-      if (!/^(x[\da-fA-F]+|\d+)$/.test(code)) this.fail('geçersiz karakter başvurusu', from);
+      const code = this.until(';', t`karakter başvurusu`);
+      if (!/^(x[\da-fA-F]+|\d+)$/.test(code)) this.fail(t`geçersiz karakter başvurusu`, from);
       return { text: this.character(code) };
     }
     const name = this.name();
@@ -212,10 +213,10 @@ class Parser {
     const known = KNOWN[name];
     if (known) return { text: known };
     const text = this.entities.get(name);
-    if (text === undefined) this.fail(`tanımsız varlık: &${name};`, from);
-    if (this.open.includes(name)) this.fail(`&${name}; kendini içeriyor`, from);
+    if (text === undefined) this.fail(t`tanımsız varlık: &${name};`, from);
+    if (this.open.includes(name)) this.fail(t`&${name}; kendini içeriyor`, from);
     this.spent += text.length;
-    if (this.spent > EXPANSION || this.open.length > 20) this.fail('varlıklar çok büyüyor', from);
+    if (this.spent > EXPANSION || this.open.length > 20) this.fail(t`varlıklar çok büyüyor`, from);
     return { text, name };
   }
 
@@ -233,13 +234,13 @@ class Parser {
 
   checked(text: string, from: number): string {
     const bad = FORBIDDEN.exec(text);
-    if (bad) this.fail(`geçersiz karakter: U+${text.charCodeAt(bad.index).toString(16).padStart(4, '0')}`, from + bad.index);
+    if (bad) this.fail(t`geçersiz karakter: U+${text.charCodeAt(bad.index).toString(16).padStart(4, '0')}`, from + bad.index);
     return text;
   }
 
   value(): string {
     const quote = this.source[this.at];
-    if (quote !== '"' && quote !== "'") this.fail('öznitelik değeri tırnak içinde olmalı');
+    if (quote !== '"' && quote !== "'") this.fail(t`öznitelik değeri tırnak içinde olmalı`);
     this.at++;
     let out = '';
     const read = (end: string | undefined) => {
@@ -249,10 +250,10 @@ class Parser {
         out += this.checked(this.source.slice(from, this.at), from).replace(/[\t\n]/g, ' ');
         const next = this.source[this.at];
         if (next === undefined) {
-          if (end) this.fail('tırnak kapanmamış', from);
+          if (end) this.fail(t`tırnak kapanmamış`, from);
           return;
         }
-        if (next === '<') this.fail('öznitelik değerinde `<` olamaz');
+        if (next === '<') this.fail(t`öznitelik değerinde \`<\` olamaz`);
         this.at++;
         if (next === end) return;
         const { text, name } = this.reference();
@@ -277,11 +278,11 @@ class Parser {
       while (this.at < this.source.length && this.source[this.at] !== '<' && this.source[this.at] !== '&') this.at++;
       if (this.at > from) {
         const piece = this.checked(this.source.slice(from, this.at), from);
-        if (piece.includes(']]>')) this.fail('metinde `]]>` olamaz', from + piece.indexOf(']]>'));
+        if (piece.includes(']]>')) this.fail(t`metinde \`]]>\` olamaz`, from + piece.indexOf(']]>'));
         text += piece;
       }
       if (this.at >= this.source.length) {
-        if (node !== top || single) this.fail(`<${node.name}> kapanmamış`);
+        if (node !== top || single) this.fail(t`<${node.name}> kapanmamış`);
         flush();
         return;
       }
@@ -301,10 +302,10 @@ class Parser {
         if (this.eat('<!--')) this.comment(node);
         else if (this.eat('<?')) this.instruction(node);
         else if (this.eat('</')) {
-          if (node === top) this.fail('açılmamış öğe kapanıyor', this.at - 2);
+          if (node === top) this.fail(t`açılmamış öğe kapanıyor`, this.at - 2);
           const begin = this.at;
           const name = this.name();
-          if (name !== node.name) this.fail(`</${name}> yerine </${node.name}> bekleniyordu`, begin);
+          if (name !== node.name) this.fail(t`</${name}> yerine </${node.name}> bekleniyordu`, begin);
           this.space();
           this.need('>');
           node = node.parent as Node;
@@ -314,7 +315,7 @@ class Parser {
           const { element, empty } = this.tag(node);
           if (!empty) {
             node = element;
-            if (++this.depth > DEPTH) this.fail(`öğeler ${DEPTH} kattan derin`);
+            if (++this.depth > DEPTH) this.fail(t`öğeler ${DEPTH} kattan derin`);
           } else if (node === top && single) return;
         }
       }
@@ -337,7 +338,7 @@ class Parser {
         this.names(element, found, from);
         return { element, empty: false };
       }
-      if (!gap) this.fail(this.at >= this.source.length ? `<${element.name}> etiketi kapanmamış` : 'boşluk bekleniyordu');
+      if (!gap) this.fail(this.at >= this.source.length ? t`<${element.name}> etiketi kapanmamış` : t`boşluk bekleniyordu`);
       const begin = this.at;
       const name = this.name();
       this.space();
@@ -351,24 +352,24 @@ class Parser {
     for (const [name, value, at] of found) {
       const prefix = name === 'xmlns' ? '' : name.startsWith('xmlns:') ? name.slice(6) : undefined;
       if (prefix === undefined) continue;
-      if (prefix === 'xmlns' || (prefix === 'xml') !== (value === XML)) this.fail('`xml` ön eki yeniden tanımlanamaz', at);
-      if (prefix && !value) this.fail(`${prefix} ön ekinin ad alanı boş`, at);
+      if (prefix === 'xmlns' || (prefix === 'xml') !== (value === XML)) this.fail(t`\`xml\` ön eki yeniden tanımlanamaz`, at);
+      if (prefix && !value) this.fail(t`${prefix} ön ekinin ad alanı boş`, at);
       element.declared ??= new Map();
-      if (element.declared.has(prefix)) this.fail(`${name} iki kez yazılmış`, at);
+      if (element.declared.has(prefix)) this.fail(t`${name} iki kez yazılmış`, at);
       element.declared.set(prefix, value);
     }
     const uri = (name: string, at: number, bare: string) => {
       const colon = name.indexOf(':');
       if (colon < 0) return bare;
-      if (colon === 0 || colon === name.length - 1 || name.includes(':', colon + 1)) this.fail(`geçersiz ad: ${name}`, at);
-      return element.resolve(name.slice(0, colon)) ?? this.fail(`${name.slice(0, colon)} ön eki tanımlı değil`, at);
+      if (colon === 0 || colon === name.length - 1 || name.includes(':', colon + 1)) this.fail(t`geçersiz ad: ${name}`, at);
+      return element.resolve(name.slice(0, colon)) ?? this.fail(t`${name.slice(0, colon)} ön eki tanımlı değil`, at);
     };
     element.uri = uri(element.name, from + 1, element.resolve('') ?? '');
     for (const [name, value, at] of found) {
       if (name === 'xmlns' || name.startsWith('xmlns:')) continue;
       const attribute = new Node('attribute', name, uri(name, at, ''), value);
       if (element.attributes.some((other) => other.local === attribute.local && other.uri === attribute.uri)) {
-        this.fail(`${name} iki kez yazılmış`, at);
+        this.fail(t`${name} iki kez yazılmış`, at);
       }
       attribute.parent = element;
       element.attributes.push(attribute);

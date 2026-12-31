@@ -21,6 +21,7 @@ import {
   type Value,
 } from './xpath.ts';
 import { type Output, serialize } from './yaz.ts';
+import { t } from './dil.ts';
 
 export const XSL = 'http://www.w3.org/1999/XSL/Transform';
 const NODE_SETS = ['http://exslt.org/common', 'urn:schemas-microsoft-com:xslt'];
@@ -104,7 +105,7 @@ class Local implements Scope {
 const NOTHING: Map<string, Value> = new Map();
 
 function count(run: Run) {
-  if (++run.calls > LIMIT) throw new XsltError('şablon bitmiyor, durduruldu');
+  if (++run.calls > LIMIT) throw new XsltError(t`şablon bitmiyor, durduruldu`);
 }
 
 function finish(tail: Tail | undefined, frame: Frame) {
@@ -194,13 +195,13 @@ export class Stylesheet {
   #module(root: Node) {
     const top = root.children.find((node) => node.kind === 'element') as Node;
     if (top.uri !== XSL) {
-      if (top.attribute('version', XSL) === undefined) throw new XsltError(`<${top.name}> bir XSLT dosyası değil`);
+      if (top.attribute('version', XSL) === undefined) throw new XsltError(t`<${top.name}> bir XSLT dosyası değil`);
       // Kök öğesi doğrudan sonuç olan kısa yazım, tek bir `/` şablonu demektir.
       const [pattern] = patterns(read('/', () => undefined), this.#library) as [Pattern];
       this.#rule('', { pattern, priority: 0.5, precedence: ++this.#precedence, order: this.#order++, body: this.#node(top) });
       return;
     }
-    if (top.local !== 'stylesheet' && top.local !== 'transform') throw new XsltError(`<${top.name}> bir XSLT dosyası değil`);
+    if (top.local !== 'stylesheet' && top.local !== 'transform') throw new XsltError(t`<${top.name}> bir XSLT dosyası değil`);
     this.#aliased(top);
     this.#imports(top);
     this.#declarations(top, ++this.#precedence);
@@ -229,8 +230,8 @@ export class Stylesheet {
   #fetch(node: Node, work: (root: Node) => void) {
     const href = this.#needed(node, 'href');
     const root = this.#document(href, node.root());
-    if (!root) throw new XsltError(`${href} okunamadı`);
-    if (this.#loading.includes(root)) throw new XsltError(`${href} kendini içeri alıyor`);
+    if (!root) throw new XsltError(t`${href} okunamadı`);
+    if (this.#loading.includes(root)) throw new XsltError(t`${href} kendini içeri alıyor`);
     const library = this.#library;
     this.#library = this.#functions(root);
     this.#loading.push(root);
@@ -312,7 +313,7 @@ export class Stylesheet {
         case 'namespace-alias':
           break;
         default:
-          if (!this.#forward(node)) throw new XsltError(`tanınmayan bildirim: <${node.name}>`);
+          if (!this.#forward(node)) throw new XsltError(t`tanınmayan bildirim: <${node.name}>`);
       }
     }
   }
@@ -346,7 +347,7 @@ export class Stylesheet {
 
   #needed(node: Node, name: string): string {
     const value = node.attribute(name);
-    if (value === undefined) throw new XsltError(`<${node.name}> öğesinde ${name} yok`);
+    if (value === undefined) throw new XsltError(t`<${node.name}> öğesinde ${name} yok`);
     return value;
   }
 
@@ -362,7 +363,7 @@ export class Stylesheet {
     const at = name.indexOf(':');
     if (at < 0) return expanded(element ? (node.resolve('') ?? '') : '', name.trim());
     const uri = node.resolve(name.slice(0, at).trim());
-    if (uri === undefined) throw new XsltError(`${name}: ön ek tanımlı değil`);
+    if (uri === undefined) throw new XsltError(t`${name}: ön ek tanımlı değil`);
     return expanded(uri, name.slice(at + 1).trim());
   }
 
@@ -400,11 +401,11 @@ export class Stylesheet {
         at++;
       } else if (letter === '{') {
         const found = /^(?:[^}"']|"[^"]*"|'[^']*')*\}/.exec(source.slice(at + 1))?.[0];
-        if (found === undefined) throw new XsltError(`\`${source}\`: \`}\` eksik`);
+        if (found === undefined) throw new XsltError(t`\`${source}\`: \`}\` eksik`);
         parts.push(text, this.#expression(node, found.slice(0, -1)));
         text = '';
         at += found.length;
-      } else if (letter === '}') throw new XsltError(`\`${source}\`: eşi olmayan \`}\``);
+      } else if (letter === '}') throw new XsltError(t`\`${source}\`: eşi olmayan \`}\``);
       else text += letter;
     }
     parts.push(text);
@@ -553,7 +554,7 @@ export class Stylesheet {
         const sort = this.#sorted(node);
         const body = this.#body(node, (child) => child.uri === XSL && child.local === 'sort');
         return (frame) => {
-          this.#each(frame, sort(toNodes(select(frame), 'for-each seçimi'), frame), (inner) => finish(body(inner), inner));
+          this.#each(frame, sort(toNodes(select(frame), t`for-each seçimi`), frame), (inner) => finish(body(inner), inner));
           return undefined;
         };
       }
@@ -564,7 +565,7 @@ export class Stylesheet {
         const name = node.attribute('mode');
         const mode = name === undefined ? '' : this.#name(node, name);
         return (frame) => {
-          const nodes = sort(toNodes(select(frame), 'apply-templates seçimi'), frame);
+          const nodes = sort(toNodes(select(frame), t`apply-templates seçimi`), frame);
           const values = given(frame);
           this.#apply(frame, nodes, mode, values);
           return undefined;
@@ -575,14 +576,14 @@ export class Stylesheet {
         const given = this.#given(node);
         return (frame) => {
           const template = this.#named.get(name);
-          if (!template) throw new XsltError(`${name} adlı şablon yok`);
+          if (!template) throw new XsltError(t`${name} adlı şablon yok`);
           return { body: template.body, given: given(frame) };
         };
       }
       case 'apply-imports':
         return (frame) => {
           const { rule } = frame;
-          if (!rule) throw new XsltError('apply-imports yalnızca şablon kuralında kullanılır');
+          if (!rule) throw new XsltError(t`apply-imports yalnızca şablon kuralında kullanılır`);
           this.#one(frame, NOTHING, rule.precedence);
           return undefined;
         };
@@ -596,9 +597,9 @@ export class Stylesheet {
         return (frame) => {
           const full = name(frame).trim();
           const at = full.indexOf(':');
-          if (!/^[^\s:<>&"'=/]+(?::[^\s:<>&"'=/]+)?$/.test(full)) throw new XsltError(`geçersiz ad: \`${full}\``);
+          if (!/^[^\s:<>&"'=/]+(?::[^\s:<>&"'=/]+)?$/.test(full)) throw new XsltError(t`geçersiz ad: \`${full}\``);
           const uri = space?.(frame) ?? (at < 0 ? (element ? (node.resolve('') ?? '') : '') : node.resolve(full.slice(0, at)));
-          if (uri === undefined) throw new XsltError(`${full}: ön ek tanımlı değil`);
+          if (uri === undefined) throw new XsltError(t`${full}: ön ek tanımlı değil`);
           const plain = uri ? full : full.slice(at + 1);
           if (!element) {
             frame.out.attribute(plain, uri, written(body, frame));
@@ -655,7 +656,7 @@ export class Stylesheet {
         return (frame) => {
           const text = written(body, frame);
           frame.run.messages.push(text);
-          if (stop) throw new XsltError(`şablon durdurdu: ${text}`);
+          if (stop) throw new XsltError(t`şablon durdurdu: ${text}`);
           return undefined;
         };
       }
@@ -667,11 +668,11 @@ export class Stylesheet {
 
   /** Tanınmayan yönerge ancak çalıştırılırsa ve `xsl:fallback` yoksa hatadır. */
   #unknown(node: Node, forward: boolean): Work {
-    if (!forward) throw new XsltError(`tanınmayan yönerge: <${node.name}>`);
+    if (!forward) throw new XsltError(t`tanınmayan yönerge: <${node.name}>`);
     const fallback = node.children.filter((child) => child.uri === XSL && child.local === 'fallback').map((child) => this.#body(child));
     if (fallback.length) return sequence(fallback);
     return () => {
-      throw new XsltError(`<${node.name}> desteklenmiyor`);
+      throw new XsltError(t`<${node.name}> desteklenmiyor`);
     };
   }
 
@@ -826,7 +827,7 @@ export class Stylesheet {
     });
     library.set('format-number', (_, [value, pattern, name]) => {
       const symbols = this.#symbols.get(name === undefined ? '' : toText(name));
-      if (!symbols && name !== undefined) throw new XsltError(`${toText(name)} adlı decimal-format yok`);
+      if (!symbols && name !== undefined) throw new XsltError(t`${toText(name)} adlı decimal-format yok`);
       return formatNumber(toNumber(value as Value), toText(pattern as Value), symbols);
     });
     library.set('key', ({ node }, [name, value]) => {
@@ -836,7 +837,7 @@ export class Stylesheet {
       return arrange([...new Set(wanted)].flatMap((text) => index.get(text) ?? []));
     });
     library.set('document', (_, [value, base]) => {
-      const from = base === undefined ? undefined : toNodes(base, 'document() ikinci değeri')[0]?.root();
+      const from = base === undefined ? undefined : toNodes(base, t`document() ikinci değeri`)[0]?.root();
       const list: [string, Node][] = typeof value === 'object' ? value.map((node) => [node.text, from ?? node.root()]) : [[toText(value as Value), from ?? sheet]];
       return arrange(list.flatMap(([href, from]) => (href || from !== sheet ? (this.#document(href, from) ?? []) : sheet)));
     });
@@ -858,7 +859,7 @@ export class Stylesheet {
 
   #index(root: Node, name: string): Map<string, Node[]> {
     const keys = this.#keys.get(name);
-    if (!keys) throw new XsltError(`${name} adlı anahtar yok`);
+    if (!keys) throw new XsltError(t`${name} adlı anahtar yok`);
     let indexes = this.#indexes.get(root);
     if (!indexes) this.#indexes.set(root, (indexes = new Map()));
     const known = indexes.get(name);
@@ -925,7 +926,7 @@ export class Stylesheet {
           if (known !== undefined) return known;
           const global = this.#globals.get(name);
           if (!global) return undefined;
-          if (open.has(name)) throw new XsltError(`$${name} kendine bağlı`);
+          if (open.has(name)) throw new XsltError(t`$${name} kendine bağlı`);
           open.add(name);
           const given = global.parameter ? options.parameters?.[name] : undefined;
           const value = given ?? global.value(start());
@@ -952,7 +953,7 @@ export class Stylesheet {
       this.#one(frame, NOTHING, Number.POSITIVE_INFINITY);
     } catch (error) {
       // Firefox bunu RangeError olarak vermez.
-      if (error instanceof Error && /call stack|too much recursion/i.test(error.message)) throw new XsltError('şablonlar birbirini çok derin çağırıyor');
+      if (error instanceof Error && /call stack|too much recursion/i.test(error.message)) throw new XsltError(t`şablonlar birbirini çok derin çağırıyor`);
       throw error;
     }
     const output = this.#writes(frame.out.root);

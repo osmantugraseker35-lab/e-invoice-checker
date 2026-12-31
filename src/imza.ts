@@ -3,6 +3,7 @@ import { type Canonical, canonical } from './kanonik.ts';
 import { Trust } from './guven.ts';
 import { type Certificate, certificate, same } from './sertifika.ts';
 import { compile, core, read, toBoolean } from './xpath.ts';
+import { t } from './dil.ts';
 
 export const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const XADES = 'http://uri.etsi.org/01903/v1.3.2#';
@@ -66,14 +67,14 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 async function digest(method: Node | undefined, data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const algorithm = method?.attribute('Algorithm') ?? '';
   const name = HASH[algorithm];
-  if (!name) throw new Error(`desteklenmeyen özet: ${algorithm || 'yok'}`);
+  if (!name) throw new Error(t`desteklenmeyen özet: ${algorithm || t`yok`}`);
   return new Uint8Array(await crypto.subtle.digest(name, data));
 }
 
 function form(method: Node | undefined): Canonical {
   const algorithm = method?.attribute('Algorithm') ?? '';
   const found = CANONICAL[algorithm];
-  if (!found) throw new Error(`desteklenmeyen kanonik biçim: ${algorithm || 'yok'}`);
+  if (!found) throw new Error(t`desteklenmeyen kanonik biçim: ${algorithm || t`yok`}`);
   const list = child(method, 'InclusiveNamespaces', EXCLUSIVE)?.attribute('PrefixList');
   return list ? { ...found, prefixes: new Set(list.split(/\s+/).filter(Boolean)) } : found;
 }
@@ -97,10 +98,10 @@ function target(reference: Node, signature: Node, root: Node): Target {
   if (id) {
     const wanted = id[2] ?? id[3] ?? '';
     const found = [...elements(root)].filter((node) => node.attributes.some(({ name, value }) => /^(?:xml:)?id$/i.test(name) && value === wanted));
-    if (found.length > 1) throw new Error(`#${wanted} kimliği belgede ${found.length} kez geçiyor`);
-    if (!found[0]) throw new Error(`#${wanted} belgede yok`);
+    if (found.length > 1) throw new Error(t`#${wanted} kimliği belgede ${found.length} kez geçiyor`);
+    if (!found[0]) throw new Error(t`#${wanted} belgede yok`);
     top = found[0];
-  } else if (uri !== '' && uri !== '#xpointer(/)') throw new Error(`belge dışını gösteriyor: ${uri ?? 'adres yok'}`);
+  } else if (uri !== '' && uri !== '#xpointer(/)') throw new Error(t`belge dışını gösteriyor: ${uri ?? t`adres yok`}`);
 
   const hidden = new Set<Node>();
   const filters: ((node: Node) => boolean)[] = [];
@@ -111,7 +112,7 @@ function target(reference: Node, signature: Node, root: Node): Target {
   let decoded = false;
   for (const transform of children(child(reference, 'Transforms'), 'Transform')) {
     const algorithm = transform.attribute('Algorithm') ?? '';
-    if (data) throw new Error(`kanonik biçimden sonra gelen dönüşüm: ${algorithm}`);
+    if (data) throw new Error(t`kanonik biçimden sonra gelen dönüşüm: ${algorithm}`);
     if (algorithm === `${DS}enveloped-signature`) {
       hidden.add(signature);
       for (const node of elements(signature)) for (const inner of [node, ...node.attributes, ...node.children]) hidden.add(inner);
@@ -137,9 +138,9 @@ async function signed(algorithm: string, holder: Certificate | Node, value: Uint
   const [, kind = '', tail] = METHOD.exec(algorithm) ?? [];
   const pss = kind.endsWith('MGF1');
   const hash = (pss ? kind.split('-')[0] : tail)?.replace('sha', 'SHA-');
-  if (!hash) throw new Error(`desteklenmeyen imza: ${algorithm || 'yok'}`);
+  if (!hash) throw new Error(t`desteklenmeyen imza: ${algorithm || t`yok`}`);
   if (kind === 'ecdsa') {
-    if (!('key' in holder) || !holder.curve) throw new Error('desteklenmeyen eğri');
+    if (!('key' in holder) || !holder.curve) throw new Error(t`desteklenmeyen eğri`);
     const key = await crypto.subtle.importKey('spki', holder.key, { name: 'ECDSA', namedCurve: holder.curve }, false, ['verify']);
     return crypto.subtle.verify({ name: 'ECDSA', hash }, key, value, data);
   }
@@ -167,34 +168,34 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
     try {
       await work();
     } catch (error) {
-      problems.push(`${what}: ${(error as Error).message || 'denetlenemedi'}`);
+      problems.push(`${what}: ${(error as Error).message || t`denetlenemedi`}`);
     }
   };
   if (!info) {
-    problems.push('SignedInfo yok');
+    problems.push(t`SignedInfo yok`);
     return out;
   }
 
   /** Aynı adlı ikinci öğe, denetlenenden başkasının okunmasına yol açar. */
   const single = (parent: Node | undefined, local: string, uri = DS): Node | undefined => {
     const found = children(parent, local, uri);
-    if (found.length > 1) problems.push(`imzada birden çok ${local} var`);
+    if (found.length > 1) problems.push(t`imzada birden çok ${local} var`);
     return found[0];
   };
   for (const local of ['SignedInfo', 'SignatureValue', 'KeyInfo']) single(node, local);
 
   const references = children(info, 'Reference');
-  if (!references.length) problems.push('imza hiçbir şeyi göstermiyor');
+  if (!references.length) problems.push(t`imza hiçbir şeyi göstermiyor`);
   const covered: (Target & { reference: Node })[] = [];
   for (const reference of references) {
     const uri = reference.attribute('URI');
-    await attempt(uri ? `${uri} parçası` : 'belge özeti', async () => {
+    await attempt(uri ? t`${uri} parçası` : t`belge özeti`, async () => {
       const found = target(reference, node, root);
       const wanted = base64(child(reference, 'DigestValue')?.text ?? '');
       const method = child(reference, 'DigestMethod');
-      if (HASH[method?.attribute('Algorithm') ?? ''] === 'SHA-1') notes.push('SHA-1 özeti artık güvenli sayılmıyor');
+      if (HASH[method?.attribute('Algorithm') ?? ''] === 'SHA-1') notes.push(t`SHA-1 özeti artık güvenli sayılmıyor`);
       if (same(await digest(method, found.data), wanted)) covered.push({ ...found, reference });
-      else problems.push(uri ? `${uri} parçası imzalandıktan sonra değişmiş` : 'belge imzalandıktan sonra değişmiş');
+      else problems.push(uri ? t`${uri} parçası imzalandıktan sonra değişmiş` : t`belge imzalandıktan sonra değişmiş`);
     });
   }
 
@@ -203,7 +204,7 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
     const whole = covered.filter(({ top }) => top === root || top === body);
     const inside = new Set(elements(node));
     if (!whole.length) {
-      if (!problems.length) problems.push('imza belgenin bütününü kapsamıyor');
+      if (!problems.length) problems.push(t`imza belgenin bütününü kapsamıyor`);
       return;
     }
     const out = [...elements(root)].filter((element) => !inside.has(element) && !whole.some(({ visible }) => [element, ...element.attributes, ...element.children.filter(({ kind }) => kind === 'text')].every(visible)));
@@ -216,15 +217,15 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
       return false;
     };
     const planted = [...inside].find((element) => element.uri !== DS && !unsigned(element) && !covered.some(({ top, visible }) => within(element, top) && visible(element)));
-    if (planted) problems.push(`imzanın içine sonradan konmuş öğe var: <${planted.name}>`);
-    if (out.length) problems.push(`imzanın dışında bırakılmış öğe var: <${out[0]?.name}>${out.length > 1 ? ` ve ${out.length - 1} öğe daha` : ''}`);
+    if (planted) problems.push(t`imzanın içine sonradan konmuş öğe var: <${planted.name}>`);
+    if (out.length) problems.push(t`imzanın dışında bırakılmış öğe var: <${out[0]?.name}>${out.length > 1 ? t` ve ${out.length - 1} öğe daha` : ''}`);
   });
 
   const holders: (Certificate | Node)[] = [];
   const keys = child(node, 'KeyInfo');
   for (const data of children(keys, 'X509Data')) {
     for (const text of children(data, 'X509Certificate')) {
-      await attempt('sertifika', async () => {
+      await attempt(t`sertifika`, async () => {
         holders.push(certificate(base64(text.text)));
       });
     }
@@ -232,40 +233,40 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
   const bare = child(child(keys, 'KeyValue'), 'RSAKeyValue');
   if (!holders.length && bare) {
     holders.push(bare);
-    notes.push('imzada sertifika yok, kimin imzaladığı bilinemez');
+    notes.push(t`imzada sertifika yok, kimin imzaladığı bilinemez`);
   }
   const signers: (Certificate | Node)[] = [];
-  await attempt('imza değeri', async () => {
+  await attempt(t`imza değeri`, async () => {
     const data = bytes(canonical(info, form(child(info, 'CanonicalizationMethod'))));
     const value = base64(child(node, 'SignatureValue')?.text ?? '');
-    if (!holders.length) throw new Error('imzada anahtar yok');
+    if (!holders.length) throw new Error(t`imzada anahtar yok`);
     for (const holder of holders) if (await signed(algorithm, holder, value, data)) signers.push(holder);
-    if (!signers.length) problems.push('imza değeri sertifikadaki anahtarla tutmuyor');
+    if (!signers.length) problems.push(t`imza değeri sertifikadaki anahtarla tutmuyor`);
   });
 
   // Zaman ve sertifika bilgisi yalnızca imzanın Type=SignedProperties ile gösterip özetini tutturduğu öğeden okunur.
   const candidates = [...own(node)].filter(({ local, uri }) => local === 'SignedProperties' && uri === XADES);
   const pointers = references.filter((reference) => reference.attribute('Type') === SIGNED);
   let properties: Node | undefined;
-  if (candidates.length > 1 || pointers.length > 1) problems.push('imzada birden çok SignedProperties var');
+  if (candidates.length > 1 || pointers.length > 1) problems.push(t`imzada birden çok SignedProperties var`);
   else if (candidates.length) {
     const held = covered.find(({ reference }) => reference === pointers[0]);
     if (held && held.top === candidates[0] && !held.decoded && entire(held)) properties = held.top;
-    else if (held || !pointers.length) problems.push('imza zamanı ve sertifika bilgisi imzaya dahil değil');
+    else if (held || !pointers.length) problems.push(t`imza zamanı ve sertifika bilgisi imzaya dahil değil`);
   }
   const about = single(properties, 'SignedSignatureProperties', XADES);
   const time = new Date(single(about, 'SigningTime', XADES)?.text.trim() ?? '');
   if (!Number.isNaN(time.getTime())) out.time = time;
   const older = single(about, 'SigningCertificate', XADES);
   const newer = single(about, 'SigningCertificateV2', XADES);
-  if (older && newer) problems.push('imzada birden çok SigningCertificate var');
+  if (older && newer) problems.push(t`imzada birden çok SigningCertificate var`);
   const claim = child(older ?? newer, 'Cert', XADES);
 
   // KeyInfo imzalı değildir: aynı anahtarı taşıyan başka bir sertifika eklenebilir. İmzalı bilgide adı geçen seçilir.
   const certificates = (list: (Certificate | Node)[]) => list.filter((item): item is Certificate => 'key' in item);
   let named = certificates(signers)[0];
   if (claim && signers.length) {
-    await attempt('sertifika özeti', async () => {
+    await attempt(t`sertifika özeti`, async () => {
       const wanted = child(claim, 'CertDigest', XADES);
       const value = base64(child(wanted, 'DigestValue')?.text ?? '');
       for (const item of certificates(signers)) {
@@ -273,16 +274,16 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
         named = item;
         return;
       }
-      problems.push(named ? 'imzada adı geçen sertifika belgeye konandan başka' : 'imzada adı geçen sertifika belgede yok');
+      problems.push(named ? t`imzada adı geçen sertifika belgeye konandan başka` : t`imzada adı geçen sertifika belgede yok`);
     });
-  } else if (!claim && certificates(signers).some((item) => !same(item.bytes, named!.bytes))) problems.push('imzayı birden çok sertifika doğruluyor, hangisiyle atıldığı belli değil');
+  } else if (!claim && certificates(signers).some((item) => !same(item.bytes, named!.bytes))) problems.push(t`imzayı birden çok sertifika doğruluyor, hangisiyle atıldığı belli değil`);
   const holder = signers.length ? named : certificates(holders)[0];
   out.certificate = holder;
 
   if (holder) {
     out.intermediates = certificates(holders).flatMap((item) => (item !== holder ? [item.bytes] : []));
-    if (out.time && (out.time < holder.from || out.time > holder.to)) problems.push('imza atıldığında sertifika geçerli değilmiş');
-    await attempt('sertifikayı veren', async () => {
+    if (out.time && (out.time < holder.from || out.time > holder.to)) problems.push(t`imza atıldığında sertifika geçerli değilmiş`);
+    await attempt(t`sertifikayı veren`, async () => {
       const judged = await trust.judge(holder, certificates(holders), out.time);
       out.trusted = judged.trusted;
       problems.push(...judged.problems);
@@ -290,7 +291,7 @@ async function check(node: Node, root: Node, trust: Trust): Promise<Signature> {
       notes.push(...judged.notes);
     });
   }
-  if (!out.time) notes.push('imza zamanı yazılmamış');
+  if (!out.time) notes.push(t`imza zamanı yazılmamış`);
   out.valid = problems.length === 0;
   return out;
 }

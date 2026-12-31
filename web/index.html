@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Fatura çerçevesi bu kuralları devralır, içindeki betik dışarıya bağlanamaz. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'" />
-    <title>E-Invoice Checker</title>
-    <meta name="description" content="e-Fatura ve e-Arşiv XML dosyasını tarayıcıda açar. Tutarları, VKN'yi, IBAN'ı ve elektronik imzayı denetler, Excel'e aktarır. Dosya bilgisayardan çıkmaz." />
-    <link rel="canonical" href="https://osmantugraseker35-lab.github.io/suret/" />
+    <title data-tr="suret: e-Fatura XML görüntüleyici ve denetleyici">E-Invoice Checker: Turkish e-invoice XML viewer</title>
+    <meta name="description" content="Opens Turkish e-invoice XML files in the browser. Checks totals, tax numbers, IBAN and the electronic signature, exports to Excel. Files stay on your computer." data-tr="e-Fatura ve e-Arşiv XML dosyasını tarayıcıda açar. Tutarları, VKN'yi, IBAN'ı ve elektronik imzayı denetler, Excel'e aktarır. Dosya bilgisayardan çıkmaz." />
+    <link rel="canonical" href="https://osmantugraseker35-lab.github.io/e-invoice-checker/" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="suret: e-Fatura XML görüntüleyici ve denetleyici" />
-    <meta property="og:description" content="e-Fatura ve e-Arşiv XML dosyasını tarayıcıda açar. Tutarları, VKN'yi, IBAN'ı ve elektronik imzayı denetler, Excel'e aktarır. Dosya bilgisayardan çıkmaz." />
-    <meta property="og:url" content="https://osmantugraseker35-lab.github.io/suret/" />
-    <meta property="og:image" content="https://raw.githubusercontent.com/osmantugraseker35-lab/suret/main/docs/paylasim.jpg" />
+    <meta property="og:title" content="E-Invoice Checker: Turkish e-invoice XML viewer" />
+    <meta property="og:description" content="Opens Turkish e-invoice XML files in the browser. Checks totals, tax numbers, IBAN and the electronic signature, exports to Excel. Files stay on your computer." />
+    <meta property="og:url" content="https://osmantugraseker35-lab.github.io/e-invoice-checker/" />
+    <meta property="og:image" content="https://raw.githubusercontent.com/osmantugraseker35-lab/e-invoice-checker/main/docs/paylasim.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -20,30 +20,21 @@
     <meta name="theme-color" content="#1a1936" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23f3a9b5' d='M9 7h20v24H9z'/><path fill='%23fff' stroke='%232a2873' stroke-width='2' d='M4 2h20v24H4z'/><path stroke='%232a2873' stroke-width='2' d='M8 9h12M8 14h12M14 20h6'/></svg>" />
     <script>
-      // Seçim yoksa sistem ayarı geçerli. Sayfa çizilmeden uygulanır.
+      // Tema seçilmediyse sistem ayarı, dil seçilmediyse İngilizce. İkisi de sayfa çizilmeden uygulanır.
       (() => {
-        const root = document.documentElement, key = 'suret-tema', system = matchMedia('(prefers-color-scheme: dark)');
+        const root = document.documentElement;
+        const known = (value) => (value === 'tr' || value === 'en' ? value : null);
+        const asked = known(new URLSearchParams(location.search).get('lang'));
+        let lang = asked;
         try {
-          const saved = localStorage.getItem(key);
-          if (saved === 'koyu' || saved === 'acik') root.dataset.tema = saved;
+          const theme = localStorage.getItem('suret-tema');
+          if (theme === 'koyu' || theme === 'acik') root.dataset.tema = theme;
+          if (asked) localStorage.setItem('e-invoice-checker:language', asked);
+          lang ??= known(localStorage.getItem('e-invoice-checker:language'));
         } catch {}
-        const dark = () => (root.dataset.tema ? root.dataset.tema === 'koyu' : system.matches);
-        addEventListener('DOMContentLoaded', () => {
-          const button = document.getElementById('tema');
-          const write = () => {
-            button.textContent = dark() ? 'Açık tema' : 'Koyu tema';
-            if (!root.dataset.tema) return;
-            for (const meta of document.querySelectorAll('meta[name=theme-color]')) meta.content = dark() ? '#1a1936' : '#f7dde1';
-          };
-          button.onclick = () => {
-            root.dataset.tema = dark() ? 'acik' : 'koyu';
-            try { localStorage.setItem(key, root.dataset.tema); } catch {}
-            write();
-          };
-          system.addEventListener('change', write);
-          button.hidden = false;
-          write();
-        });
+        root.lang = lang ?? 'en';
+        // Betik yüklenemezse sayfa gizli kalmasın.
+        setTimeout(() => (root.dataset.hazir = ''), 3000);
       })();
     </script>
     <link rel="stylesheet" href="sayfa.css" />
@@ -60,7 +51,7 @@
         </div>
       </div>
       <div class="yan">
-        <button type="button" id="tema" hidden></button>
+        <div class="secim"><button type="button" id="dil" hidden></button><button type="button" id="tema" hidden></button></div>
         <div class="ornekler" role="group" aria-labelledby="ornek-adi">
           <span id="ornek-adi">Örnek:</span>
           <button type="button" data-ornek="fatura">sağlam</button>
@@ -127,88 +118,7 @@
         <div id="kagit"></div>
       </section>
     </main>
-    <footer><a href="https://github.com/osmantugraseker35-lab/suret">Kaynak kodu ve komut satırı sürümü</a> · <a href="https://osmantugraseker35-lab.github.io/#uyari">Sorumluluk reddi</a></footer>
+    <footer><a href="https://github.com/osmantugraseker35-lab/e-invoice-checker">Kaynak kodu ve komut satırı sürümü</a> · <a href="https://osmantugraseker35-lab.github.io/#uyari">Sorumluluk reddi</a></footer>
     <script type="module" src="sayfa.js"></script>
-  <script>
-(() => {
-    const key = 'e-invoice-checker:language';
-    const url = new URL(location.href);
-    const requested = url.searchParams.get('lang');
-    let saved;
-    try { saved = localStorage.getItem(key); } catch {}
-    const lang = (requested === 'en' || requested === 'tr' ? requested : saved) === 'tr' ? 'tr' : 'en';
-    document.documentElement.lang = lang;
-    const labels = {
-  "suret: e-Fatura XML görüntüleyici ve denetleyici": "E-Invoice Checker",
-  "suret": "E-Invoice Checker",
-  "e-Fatura XML'ini açar, vergileri, tevkifatı, iskontoları, ek ücretleri ve imzayı denetler. Dosya bilgisayarınızdan çıkmaz.": "Open e-invoice XML files to check taxes, withholding, discounts, fees and signatures. Files stay on your device.",
-  "Fatura aç": "Open invoices",
-  "XML ya da zip, birden çok da olur. Sayfaya sürükleyip bırakabilirsiniz.": "Choose or drop one or more XML or ZIP files.",
-  "Örnek:": "Examples",
-  "sağlam": "valid",
-  "IBAN'ı değiştirilmiş": "modified IBAN",
-  "sertifikası iptal edilmiş": "revoked certificate",
-  "hesabı tutmayan": "incorrect totals",
-  "KDV oranı tutmayan": "inconsistent VAT rate",
-  "ürününe göre oranı şüpheli": "unexpected rate for product",
-  "aynı ürün, iki ayrı oran": "two rates for one product",
-  "Excel indir": "Download Excel",
-  "CSV indir": "Download CSV",
-  "Ara": "Search",
-  "Yalnızca sorunlular": "Only show issues",
-  "No": "No.",
-  "Satıcı": "Seller",
-  "Tarih": "Date",
-  "Ödenecek": "Amount due",
-  "İmza": "Signature",
-  "Denetim": "Checks",
-  "Sertifika denetimi": "Certificate validation",
-  "Kök sertifika ve iptal listesi seç": "Choose root certificate and revocation list",
-  "Yalnızca sağlayıcının resmî deposundan doğruladığınız kökü seçin. Faturayla gönderilen bir köke güvenmeyin. Özel anahtar yüklemeyin.": "Only trust a root verified through the provider’s official repository. Never trust a root sent with the invoice. Do not upload private keys.",
-  "Güvenilir kök": "Trusted root",
-  "Ara sertifikalar (gerekirse)": "Intermediate certificates (optional)",
-  "Güncel iptal listeleri (SİL / CRL)": "Current revocation lists (CRL)",
-  "Bugünün tarihi ve seçilen listeler kullanılır. Çevrimiçi sorgu yapılmaz. Dosyalar bu sekmede kalır.": "Uses today’s date and the selected lists. No online queries. Files stay in this tab.",
-  "Tutarlar, oranlar ve kimlik": "Amounts, rates and identity",
-  "Yazdır": "Print",
-  "HTML indir": "Download HTML",
-  "Kaynak kodu ve komut satırı sürümü": "Source and CLI",
-  "Sorumluluk reddi": "Disclaimer",
-  "satıcı, alıcı, no ya da tarih": "Seller, buyer, number or date",
-  "Fatura": "Invoice",
-  "Koyu tema": "Dark theme",
-  "Açık tema": "Light theme"
-};
-    if (lang === 'en') {
-      const translate = value => {
-        const text = value.trim();
-        return Object.hasOwn(labels, text) ? value.replace(text, () => labels[text]) : value;
-      };
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode()) {
-        const node = walker.currentNode;
-        if (!node.parentElement.closest('script,style,pre,code,textarea,[contenteditable]')) node.data = translate(node.data);
-      }
-      for (const attr of ['aria-label','title','placeholder','data-koyu','data-acik']) {
-        for (const el of document.querySelectorAll('[' + attr + ']')) el.setAttribute(attr, translate(el.getAttribute(attr)));
-      }
-    }
-    const theme = document.querySelector('#tema, button.tema, #theme');
-    if (!theme) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = theme.classList.contains('plain') ? 'plain' : 'language-switch';
-    button.textContent = lang === 'en' ? 'Türkçe' : 'English';
-    button.lang = lang === 'en' ? 'tr' : 'en';
-    button.onclick = () => {
-      const next = button.lang;
-      try { localStorage.setItem(key, next); } catch {}
-      const current = new URL(location.href);
-      current.searchParams.set('lang', next);
-      location.assign(current.href);
-    };
-    theme.before(button);
-  })();
-</script>
-</body>
+  </body>
 </html>

@@ -217,3 +217,50 @@ export const VIEW = `<?xml version="1.0" encoding="UTF-8"?>
   </xsl:template>
 </xsl:stylesheet>
 `;
+
+const ENGLISH: [string, string][] = [
+  ['<html lang="tr">', '<html lang="en">'],
+  ["concat(substring($tarih, 9, 2), '.', substring($tarih, 6, 2), '.', substring($tarih, 1, 4))", '$tarih'],
+  ['name="tr" decimal-separator="," grouping-separator="."', 'name="tr" decimal-separator="." grouping-separator=","'],
+  ["'###.##0,00######'", "'###,##0.00######'"],
+  ["'###.##0,00'", "'###,##0.00'"],
+  ["'###.##0,########'", "'###,##0.########'"],
+  ["'0,##'", "'0.##'"],
+  ['>e-İrsaliye yanıtı<', '>e-Despatch response<'],
+  ['>e-İrsaliye<', '>e-Despatch note<'],
+  ['>Uygulama yanıtı<', '>Application response<'],
+  ['>e-Müstahsil makbuzu<', '>e-Producer receipt<'],
+  ['>e-Arşiv fatura<', '>e-Archive invoice<'],
+  ['>e-Fatura<', '>e-Invoice<'],
+  [`select="'Tarih'"`, `select="'Date'"`],
+  [`select="'Tip'"`, `select="'Type'"`],
+  [`select="'Senaryo'"`, `select="'Scenario'"`],
+  [`select="'Sipariş'"`, `select="'Order'"`],
+  [`select="'Satıcı'"`, `select="'Seller'"`],
+  [`select="'Alıcı'"`, `select="'Buyer'"`],
+  ['>Mal ya da hizmet<', '>Goods or service<'],
+  ['>Miktar<', '>Quantity<'],
+  ['>Birim fiyat<', '>Unit price<'],
+  ['>İskonto<', '>Discount<'],
+  ['>KDV<', '>VAT<'],
+  ['>Tutar<', '>Amount<'],
+  ['>%<xsl:value-of select="format-number(cbc:Percent, \'0.##\', \'tr\')"/></xsl:for-each>', '><xsl:value-of select="format-number(cbc:Percent, \'0.##\', \'tr\')"/>%</xsl:for-each>'],
+  [' TL</xsl:when>', ' TRY</xsl:when>'],
+  ["' V.D.'", "' tax office'"],
+  ['>adet<', '>pcs<'],
+  ['>saat<', '>hours<'],
+  ['>gün<', '>days<'],
+  ['>ay<', '>months<'],
+  ['>kutu<', '>boxes<'],
+  ['>paket<', '>packs<'],
+  ['>Mal hizmet toplamı<', '>Goods and services<'],
+  ['>Vergiler dahil<', '>Including tax<'],
+  [' %<xsl:value-of select="format-number(cbc:Percent, \'0.##\', \'tr\')"/></xsl:if>', ' <xsl:value-of select="format-number(cbc:Percent, \'0.##\', \'tr\')"/>%</xsl:if>'],
+  ['>Tevkifat %<xsl:value-of select="format-number(cbc:Percent, \'0.##\', \'tr\')"/><', '>Withholding <xsl:value-of select="format-number(cbc:Percent, \'0.##\', \'tr\')"/>%<'],
+  ['>Ödenecek<', '>Payable<'],
+];
+
+/** Aynı görünüm, başlıkları İngilizce ve sayıları İngilizce biçimde. */
+export function viewEn(): string {
+  return ENGLISH.reduce((view, [from, to]) => view.replaceAll(from, to), VIEW);
+}

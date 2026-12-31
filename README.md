@@ -1,10 +1,24 @@
+# E-Invoice Checker
+
+**[Open in the browser](https://osmantugraseker35-lab.github.io/e-invoice-checker/)** · [Türkçe](#suret) · [Turkish page](https://osmantugraseker35-lab.github.io/e-invoice-checker/?lang=tr)
+
+Windows: [download e-invoice-checker.exe](https://github.com/osmantugraseker35-lab/e-invoice-checker/releases/latest/download/e-invoice-checker.exe). No installer, works offline, needs WebView2. The file is unsigned, so Windows warns on first run. It checks GitHub for a new version at startup and updates itself.
+
+**Still on `suret.exe` (1.2.0 or older)?** Download `e-invoice-checker.exe` once by hand. Those versions cannot update themselves after the rename. Your settings are kept.
+
+Opens Turkish e-invoice files (UBL-TR XML) in the browser, renders them with their embedded XSLT, and checks totals, tax numbers, IBAN and the XAdES signature, including the certificate chain and the revocation lists of the Turkish authorities. Several invoices can be exported to Excel. Nothing is uploaded. The XSLT 1.0 engine is written from scratch because Chrome dropped its own.
+
+It also warns, without calling the invoice faulty, when a well-known product (bread, milk, diapers and a few others) carries a rate other than the one in the official lists, and when one seller charges the same product at two different rates. The list is in `src/oranlar.ts` with its source and date. It only reads the product name, stays quiet when unsure, and is not tax advice.
+
+The page and the app open in English; the button next to the theme switch changes to Turkish. The command line tool speaks Turkish.
+
+---
+
 # suret
 
 e-Fatura, e-Arşiv ve e-İrsaliye XML'ini tarayıcıda açar. Tutarları, VKN ve TCKN'yi, IBAN'ı ve elektronik imzayı denetler. Dosya bilgisayardan çıkmaz. Tarayıcıdaki sertifika denetimi OpenSSL WebAssembly kullanır.
 
-*[English summary below](#english)*
-
-**[Tarayıcıda aç](https://osmantugraseker35-lab.github.io/e-invoice-checker/)**
+**[Tarayıcıda aç](https://osmantugraseker35-lab.github.io/e-invoice-checker/?lang=tr)**
 
 ![IBAN'ı imzadan sonra değiştirilmiş örnek fatura](docs/sayfa.png)
 
@@ -13,6 +27,8 @@ e-Fatura bir XML dosyasıdır, kâğıt hâli içine gömülü bir XSLT şablonu
 ## İndir
 
 Windows için [e-invoice-checker.exe](https://github.com/osmantugraseker35-lab/e-invoice-checker/releases/latest/download/e-invoice-checker.exe): indirip çift tıkla, kurulum istemez, internetsiz çalışır. Dosya imzalı olmadığı için Windows ilk açılışta uyarır; "Ek bilgi", sonra "Yine de çalıştır" de. Microsoft Edge WebView2 gerekir, Windows 11'de hazır gelir. Program her açılışta yeni sürüm var mı diye GitHub'a bakar ve kendini günceller.
+
+**Hâlâ `suret.exe` (1.2.0 ya da eskisi) kullanıyorsanız** `e-invoice-checker.exe` dosyasını bir kez elle indirin. O sürümler ad değişikliğinden sonra kendini güncelleyemiyor. Ayarlarınız kalır.
 
 ## Neye bakıyor
 
@@ -28,7 +44,7 @@ Zip ve GİB zarfı içindekiler de açılır. Çok dosyada liste çıkar; satıc
 Node 24 ya da yenisi gerekir.
 
 ```
-npm install -g github:osmantugraseker35-lab/suret
+npm install -g github:osmantugraseker35-lab/e-invoice-checker
 
 suret fatura.xml              sorunları yazar
 suret ocak/ subat.zip         klasör ve zip
@@ -135,14 +151,6 @@ Denetim o anda görüntülediğiniz belge için çalışır. CSV ve Excel raporl
 - VKN'nin gerçekten o firmaya ait olduğu, faturanın GİB'e ulaşıp ulaşmadığı bilinemez.
 - GİB'in şema ve schematron kurallarının tamamı değil, yukarıda sayılanlar denetlenir.
 - XSLT 2.0 şablonları çalışmaz. Dış DTD ve `xsl:import` ile ağdan çağrılan dosyalar yüklenmez.
-
-## English
-
-Windows: [download e-invoice-checker.exe](https://github.com/osmantugraseker35-lab/e-invoice-checker/releases/latest/download/e-invoice-checker.exe). No installer, works offline, needs WebView2. The file is unsigned, so Windows warns on first run. It checks GitHub for a new version at startup and updates itself.
-
-Opens Turkish e-invoice files (UBL-TR XML) in the browser, renders them with their embedded XSLT, and checks totals, tax numbers, IBAN and the XAdES signature, including the certificate chain and the revocation lists of the Turkish authorities. Several invoices can be exported to Excel. Nothing is uploaded. The XSLT 1.0 engine is written from scratch because Chrome dropped its own.
-
-It also warns, without calling the invoice faulty, when a well-known product (bread, milk, diapers and a few others) carries a rate other than the one in the official lists, and when one seller charges the same product at two different rates. The list is in `src/oranlar.ts` with its source and date. It only reads the product name, stays quiet when unsure, and is not tax advice.
 
 ## Geliştirme
 

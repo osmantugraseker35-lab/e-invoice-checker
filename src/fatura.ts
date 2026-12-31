@@ -2,6 +2,7 @@ import { Node } from './dugum.ts';
 import { DS } from './imza.ts';
 import { type Sold, plainName, unusualRates } from './oran.ts';
 import { amountInWords } from './yazi.ts';
+import { number as formatted, t, tx } from './dil.ts';
 
 export type Level = 'hata' | 'uyarı' | 'bilgi';
 
@@ -71,9 +72,9 @@ const number = (node: Node | undefined, path: string): number | undefined => {
 
 const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance + 1e-6 * Math.max(1, Math.abs(a) * 1e-6);
 const sum = (list: (number | undefined)[]) => list.reduce<number>((total, value) => total + (value ?? 0), 0);
-const rate = new Intl.NumberFormat('tr', { maximumFractionDigits: 8, useGrouping: false });
+const rate = { format: (value: number) => formatted(value, { maximumFractionDigits: 8, useGrouping: false }) };
 const isCharge = (node: Node) => ['true', '1'].includes(text(node, 'ChargeIndicator'));
-const money = new Intl.NumberFormat('tr', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = { format: (value: number) => formatted(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) };
 
 export function validVkn(id: string): boolean {
   if (!/^\d{10}$/.test(id)) return false;
@@ -127,7 +128,7 @@ function taxes(total: Node): Tax[] {
   return all(total, 'TaxSubtotal').map((node) => {
     const code = text(node, 'TaxCategory/TaxScheme/TaxTypeCode');
     return {
-      name: code === '0015' ? 'KDV' : text(node, 'TaxCategory/TaxScheme/Name') || code,
+      name: code === '0015' ? t`KDV` : text(node, 'TaxCategory/TaxScheme/Name') || code,
       code,
       base: number(node, 'TaxableAmount'),
       amount: number(node, 'TaxAmount'),
@@ -146,7 +147,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
   const body = root.children.find(({ kind }) => kind === 'element');
   const findings: Finding[] = [];
   const say = (level: Level, place: string, text: string) => findings.push({ level, place, text });
-  const kind = KINDS[body?.local ?? ''] ?? '';
+  const kind = tx(KINDS[body?.local ?? ''] ?? '');
   const date = text(body, 'IssueDate');
   const currency = text(body, 'DocumentCurrencyCode');
   const totals = at(body, 'LegalMonetaryTotal');
@@ -168,38 +169,38 @@ export function inspect(root: Node, now = new Date()): Invoice {
     sold: [],
   };
   if (!kind) {
-    say('hata', 'Belge', body ? `<${body.name}> bilinen bir e-belge değil` : 'belge boş');
+    say('hata', t`Belge`, body ? t`<${body.name}> bilinen bir e-belge değil` : t`belge boş`);
     return invoice;
   }
 
-  const show = (value: number | undefined) => (value === undefined ? 'yok' : `${money.format(value)}${currency && !LIRA.test(currency) ? ` ${currency}` : ''}`);
+  const show = (value: number | undefined) => (value === undefined ? t`yok` : `${money.format(value)}${currency && !LIRA.test(currency) ? ` ${currency}` : ''}`);
   /** `others`: hesabı başka kuran ama doğru sayılan faturalarda çıkabilecek değerler. */
   const equal = (place: string, what: string, written: number | undefined, wanted: number, tolerance: number, others: number[] = []) => {
     if (written === undefined || [wanted, ...others].some((value) => near(written, value, tolerance))) return;
-    say('hata', place, `${what} ${show(written)} yazılmış, hesaba göre ${show(wanted)}`);
+    say('hata', place, t`${what} ${show(written)} yazılmış, hesaba göre ${show(wanted)}`);
   };
 
   // Kimlik
-  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(invoice.uuid)) say('hata', 'ETTN', invoice.uuid ? `${invoice.uuid} geçerli bir ETTN değil` : 'ETTN yok');
+  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(invoice.uuid)) say('hata', 'ETTN', invoice.uuid ? t`${invoice.uuid} geçerli bir ETTN değil` : t`ETTN yok`);
   if (body?.local === 'Invoice') {
     const year = /^[A-Z0-9]{3}(20\d\d)\d{9}$/.exec(invoice.id)?.[1];
-    if (!year) say('hata', 'Fatura no', `${invoice.id || 'boş'}: üç harf, yıl ve dokuz rakamdan oluşmalı`);
-    else if (date && !date.startsWith(year)) say('hata', 'Fatura no', `numaradaki yıl ${year}, fatura tarihi ${date}`);
+    if (!year) say('hata', t`Fatura no`, t`${invoice.id || t`boş`}: üç harf, yıl ve dokuz rakamdan oluşmalı`);
+    else if (date && !date.startsWith(year)) say('hata', t`Fatura no`, t`numaradaki yıl ${year}, fatura tarihi ${date}`);
   }
-  if (!/^\d{4}-\d\d-\d\d/.test(date) || Number.isNaN(Date.parse(date.slice(0, 10)))) say('hata', 'Tarih', `${date || 'boş'}: okunamıyor`);
-  else if (Date.parse(date.slice(0, 10)) > now.getTime() + 864e5) say('uyarı', 'Tarih', `${date} ileri bir tarih`);
-  for (const [place, { id, scheme }] of [['Satıcı', invoice.supplier], ['Alıcı', invoice.customer]] as const) {
-    if (!id && lines.length) say('uyarı', place, 'VKN ya da TCKN yok');
+  if (!/^\d{4}-\d\d-\d\d/.test(date) || Number.isNaN(Date.parse(date.slice(0, 10)))) say('hata', t`Tarih`, t`${date || t`boş`}: okunamıyor`);
+  else if (Date.parse(date.slice(0, 10)) > now.getTime() + 864e5) say('uyarı', t`Tarih`, t`${date} ileri bir tarih`);
+  for (const [place, { id, scheme }] of [[t`Satıcı`, invoice.supplier], [t`Alıcı`, invoice.customer]] as const) {
+    if (!id && lines.length) say('uyarı', place, t`VKN ya da TCKN yok`);
     else if (!id) continue;
-    else if (ANYONE.has(id)) say('bilgi', place, `${id}, kimliği belirtilmeyen alıcılar için kullanılan numara`);
+    else if (ANYONE.has(id)) say('bilgi', place, t`${id}, kimliği belirtilmeyen alıcılar için kullanılan numara`);
     else if (scheme === 'VKN' ? !validVkn(id) : scheme === 'TCKN' ? !validTckn(id) : false) {
       const size = scheme === 'VKN' ? 10 : 11;
-      say('hata', place, `${scheme} ${id} geçerli değil, ${id.length === size ? 'son hanesi tutmuyor' : `${size} haneli olmalı`}`);
+      say('hata', place, t`${scheme} ${id} geçerli değil, ${id.length === size ? t`son hanesi tutmuyor` : t`${size} haneli olmalı`}`);
     }
   }
   for (const means of all(body, 'PaymentMeans')) {
     const iban = text(means, 'PayeeFinancialAccount/ID');
-    if (/^\s*TR/i.test(iban) && !validIban(iban)) say('hata', 'IBAN', `${iban} geçerli değil, ödeme yapmadan önce satıcıya sorun`);
+    if (/^\s*TR/i.test(iban) && !validIban(iban)) say('hata', t`IBAN`, t`${iban} geçerli değil, ödeme yapmadan önce satıcıya sorun`);
   }
 
   const offRate: Charged[] = [];
@@ -208,33 +209,32 @@ export function inspect(root: Node, now = new Date()): Invoice {
   function percentage(place: string, base: number | undefined, percent: number, amount: number | undefined, estimate?: number, vat?: Charged[], slack = 0.011) {
     const basis = base ?? estimate;
     if (amount === undefined || basis === undefined || ![amount, basis, percent].every(Number.isFinite)) {
-      say('uyarı', place, 'oran denetlenemedi, matrah veya tutar eksik ya da okunamıyor');
+      say('uyarı', place, t`oran denetlenemedi, matrah veya tutar eksik ya da okunamıyor`);
       return;
     }
     const expected = basis * percent / 100;
     if (near(amount, expected, slack)) {
-      if (base === undefined) say('bilgi', place, 'matrah yazılmamış, tutar üzerinden yaklaşık kontrol edildi');
+      if (base === undefined) say('bilgi', place, t`matrah yazılmamış, tutar üzerinden yaklaşık kontrol edildi`);
       return;
     }
     vat?.push({ percent, basis, amount, line: '' });
-    const effective = basis === 0 ? 'sıfır matrahta oran hesaplanamaz' : 'tutarın karşılığı %' + rate.format(amount / basis * 100);
+    const effective = basis === 0 ? t`sıfır matrahta oran hesaplanamaz` : t`tutarın karşılığı %${rate.format(amount / basis * 100)}`;
     const diff = amount - expected;
-    const prefix = base === undefined ? 'matrah yok, ' + show(basis) + ' esas alınırsa ' : '';
+    const prefix = base === undefined ? t`matrah yok, ${show(basis)} esas alınırsa ` : '';
     say(base === undefined ? 'uyarı' : 'hata', place,
-      prefix + 'yazılı oran %' + rate.format(percent) + ', ' + effective + '. Beklenen ' + show(expected) +
-      ', yazılan ' + show(amount) + ', fark ' + show(Math.abs(diff)) + (diff > 0 ? ' fazla' : ' eksik'));
+      prefix + t`yazılı oran %${rate.format(percent)}, ${effective}. Beklenen ${show(expected)}, yazılan ${show(amount)}, fark ${show(Math.abs(diff))} ${diff > 0 ? t`fazla` : t`eksik`}`);
   }
 
   function adjustments(parent: Node | undefined, place: string, estimate?: number) {
     const entries = all(parent,'AllowanceCharge');
     for (const [index, entry] of entries.entries()) {
-      const label = place + ', ' + (index+1) + '. ' + (isCharge(entry) ? 'ek ücret' : 'iskonto');
+      const label = place + ', ' + (index+1) + '. ' + (isCharge(entry) ? t`ek ücret` : t`iskonto`);
       const factor = number(entry,'MultiplierFactorNumeric');
       const amount = number(entry,'Amount');
       const base = number(entry,'BaseAmount');
       if (factor !== undefined) percentage(label, base, factor * 100, amount, entries.length === 1 ? estimate : undefined);
-      else if (at(entry,'MultiplierFactorNumeric')) say('uyarı',label,'oran okunamıyor');
-      else if (amount === undefined) say('uyarı',label,'tutar eksik veya okunamıyor');
+      else if (at(entry,'MultiplierFactorNumeric')) say('uyarı',label,t`oran okunamıyor`);
+      else if (amount === undefined) say('uyarı',label,t`tutar eksik veya okunamıyor`);
       for (const tax of all(entry,'TaxTotal')) taxed(label,tax,0,'',amount);
     }
   }
@@ -242,24 +242,24 @@ export function inspect(root: Node, now = new Date()): Invoice {
   // Satırlar
   const strange = new Set<number>();
   lines.forEach((line, index) => {
-    const place = `${text(line, 'ID') || index + 1}. satır`;
+    const place = t`${text(line, 'ID') || index + 1}. satır`;
     const net = number(line, 'LineExtensionAmount');
     const quantity = number(line, 'InvoicedQuantity') ?? number(line, 'CreditedQuantity');
     const price = number(line, 'Price/PriceAmount');
     const unit = number(line, 'Price/BaseQuantity') ?? 1;
-    if (!unit) say('hata',place,'fiyatın esas alındığı miktar sıfır');
+    if (!unit) say('hata',place,t`fiyatın esas alındığı miktar sıfır`);
     const gross = quantity !== undefined && price !== undefined && unit ? quantity * price / unit : undefined;
     adjustments(line,place,gross);
-    adjustments(at(line,'Price'),place + ', birim fiyat');
+    adjustments(at(line,'Price'),place + t`, birim fiyat`);
     if (gross !== undefined) {
-      equal(place, 'tutar', net, gross + changes(line), 0.011);
+      equal(place, t`tutar`, net, gross + changes(line), 0.011);
     }
     const taxesHere = all(line, 'TaxTotal');
     for (const total of taxesHere) taxed(place, total, withheld(line), '', taxesHere.length === 1 ? net : undefined, place);
-    for (const total of all(line, 'WithholdingTaxTotal')) taxed(place, total, 0, 'Tevkifat');
+    for (const total of all(line, 'WithholdingTaxTotal')) taxed(place, total, 0, t`Tevkifat`);
   });
   const count = number(body, 'LineCountNumeric');
-  if (count !== undefined && lines.length && count !== lines.length) say('uyarı', 'Satırlar', `${count} satır yazılmış, ${lines.length} satır var`);
+  if (count !== undefined && lines.length && count !== lines.length) say('uyarı', t`Satırlar`, t`${count} satır yazılmış, ${lines.length} satır var`);
 
   // Vergiler
   function withheld(node: Node | undefined): number {
@@ -268,16 +268,16 @@ export function inspect(root: Node, now = new Date()): Invoice {
   function taxed(place: string, total: Node, held: number, kind = '', estimate?: number, line = '') {
     const list = taxes(total);
     for (const { name, base, amount, percent, code, node } of list) {
-      const label = [place, kind, name || (kind ? '' : 'Vergi')].filter(Boolean).join(', ');
+      const label = [place, kind, name || (kind ? '' : t`Vergi`)].filter(Boolean).join(', ');
       // Tevkifat iadesinde matrah ve vergi, iade edilen tevkifatın payıdır.
       const category = number(node,'TaxCategory/Percent');
-      if (category !== undefined && percent !== category) say('hata',label,'vergi ve kategori oranları farklı');
+      if (category !== undefined && percent !== category) say('hata',label,t`vergi ve kategori oranları farklı`);
       const unitPrice = number(node,'PerUnitAmount');
       const units = number(node,'BaseUnitMeasure');
       if (unitPrice !== undefined || units !== undefined) {
-        if (units === undefined || unitPrice === undefined || amount === undefined) say('uyarı',label,'birim başına vergi hesabı eksik');
-        else if (!percent) equal(label,'birim başına vergi toplamı', amount, units * unitPrice, 0.011);
-        else say('uyarı',label,'birim başına vergi ve yüzde birlikte, hesap ayrıca kontrol edilmeli');
+        if (units === undefined || unitPrice === undefined || amount === undefined) say('uyarı',label,t`birim başına vergi hesabı eksik`);
+        else if (!percent) equal(label,t`birim başına vergi toplamı`, amount, units * unitPrice, 0.011);
+        else say('uyarı',label,t`birim başına vergi ve yüzde birlikte, hesap ayrıca kontrol edilmeli`);
       } else if (percent !== undefined && !/TEVKIFATIADE/.test(invoice.type)) {
         const simple = list.length === 1 && !/OZELMATRAH/.test(invoice.type);
         const found: Charged[] = [];
@@ -288,19 +288,19 @@ export function inspect(root: Node, now = new Date()): Invoice {
         percentage(label,base,percent,amount,simple ? estimate : undefined, found, slack);
         if (code === '0015' && !kind) offRate.push(...found.map((one) => ({ ...one, line })));
         if (simple && base !== undefined && estimate !== undefined && !near(base,estimate,0.011) && amount !== undefined && estimate && near(amount,base * percent / 100,slack)) {
-          say('uyarı',label,'matrah ' + show(base) + ', net tutar ' + show(estimate) + '. Net tutara göre oran %' + rate.format(amount / estimate * 100) + '. Matrah farkını kontrol edin');
+          say('uyarı',label,t`matrah ${show(base)}, net tutar ${show(estimate)}. Net tutara göre oran %${rate.format(amount / estimate * 100)}. Matrah farkını kontrol edin`);
           if (code === '0015' && !kind && !near(amount, estimate * percent / 100, slack)) offBase.push({ percent, basis: estimate, amount, line });
         }
-      } else if (percent === undefined && (at(node,'Percent') || at(node,'TaxCategory/Percent'))) say('uyarı',label,'vergi oranı okunamıyor');
+      } else if (percent === undefined && (at(node,'Percent') || at(node,'TaxCategory/Percent'))) say('uyarı',label,t`vergi oranı okunamıyor`);
       if (code !== '0015' || kind || percent === undefined) continue;
       const old = date < '2023-07-10';
       if (!(old ? [0, 1, 8, 18] : [0, 1, 10, 20]).includes(percent) && !/IADE/.test(invoice.type) && !strange.has(percent)) {
         strange.add(percent);
-        say('uyarı', `KDV %${percent}`, old ? '10 Temmuz 2023 öncesinde KDV oranları %1, %8 ve %18 idi' : '10 Temmuz 2023\'ten beri KDV oranları %1, %10 ve %20');
+        say('uyarı', t`KDV %${percent}`, old ? t`10 Temmuz 2023 öncesinde KDV oranları %1, %8 ve %18 idi` : t`10 Temmuz 2023'ten beri KDV oranları %1, %10 ve %20`);
       }
-      if (percent === 0 && !place && !/IADE/.test(invoice.type) && !text(node, 'TaxCategory/TaxExemptionReasonCode') && !text(node, 'TaxCategory/TaxExemptionReason')) say('uyarı', label, 'KDV alınmamış ama istisna sebebi yazılmamış');
+      if (percent === 0 && !place && !/IADE/.test(invoice.type) && !text(node, 'TaxCategory/TaxExemptionReasonCode') && !text(node, 'TaxCategory/TaxExemptionReason')) say('uyarı', label, t`KDV alınmamış ama istisna sebebi yazılmamış`);
     }
-    if (list.length) equal(place || kind || 'Vergiler', kind ? 'tevkifat toplamı' : 'vergi toplamı', number(total, 'TaxAmount'), signed(list), 0.011 * list.length, [collected(list), signed(list) - held]);
+    if (list.length) equal(place || kind || t`Vergiler`, kind ? t`tevkifat toplamı` : t`vergi toplamı`, number(total, 'TaxAmount'), signed(list), 0.011 * list.length, [collected(list), signed(list) - held]);
   }
   /** İskontolar eksi, artırımlar artı. */
   function changes(node: Node | undefined): number {
@@ -311,10 +311,10 @@ export function inspect(root: Node, now = new Date()): Invoice {
     return sum((node?.children ?? []).map((child) => (/^(?:InsuranceValueAmount|DeclaredForCarriageValueAmount)$/.test(child.local) ? Number(child.text) || 0 : freight(child))));
   }
   const totalsOf = all(body, 'TaxTotal');
-  adjustments(body,'Belge',number(totals,'LineExtensionAmount'));
+  adjustments(body,t`Belge`,number(totals,'LineExtensionAmount'));
   for (const total of totalsOf) taxed('', total, withheld(body), '', totalsOf.length === 1 ? number(totals,'TaxExclusiveAmount') : undefined);
   const held = all(body, 'WithholdingTaxTotal');
-  for (const total of held) taxed('', total, 0, 'Tevkifat');
+  for (const total of held) taxed('', total, 0, t`Tevkifat`);
 
   const own = totalsOf.flatMap(taxes);
   const inner = lines.flatMap((line) => all(line, 'TaxTotal').flatMap(taxes));
@@ -325,12 +325,12 @@ export function inspect(root: Node, now = new Date()): Invoice {
     const group = (list: Tax[]) => Map.groupBy(list, ({ code, percent }) => (rated ? `${code} ${percent}` : code));
     const [outer, below] = [group(own), group(inner)];
     for (const [key, list] of below) {
-      const label = `${list[0]?.name}${rated ? ` %${list[0]?.percent}` : ''}`;
+      const label = `${list[0]?.name}${rated ? ` ${t`%${list[0]?.percent}`}` : ''}`;
       const found = outer.get(key);
-      if (!found) say('hata', label, `satırlarda ${show(signed(list))} var, belge toplamında yok`);
+      if (!found) say('hata', label, t`satırlarda ${show(signed(list))} var, belge toplamında yok`);
       else {
         const [a, b] = [signed(found), signed(list)];
-        if (!near(a, b, 0.006 * list.length + 0.005)) say('hata', label, `belge toplamında ${show(a)}, satırların toplamı ${show(b)}`);
+        if (!near(a, b, 0.006 * list.length + 0.005)) say('hata', label, t`belge toplamında ${show(a)}, satırların toplamı ${show(b)}`);
       }
     }
   }
@@ -339,7 +339,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
   if (lineHolds.length && lineHolds.every(item => number(item,'TaxAmount') !== undefined)) {
     const subtotal = sum(lineHolds.map(item => number(item,'TaxAmount')));
     if (!near(subtotal,withheld(body),0.006 * lineHolds.length + 0.005)) {
-      say('hata','Tevkifat','belge toplamında ' + show(withheld(body)) + ', satırların toplamı ' + show(subtotal));
+      say('hata',t`Tevkifat`,t`belge toplamında ${show(withheld(body))}, satırların toplamı ${show(subtotal)}`);
     }
   }
 
@@ -349,10 +349,10 @@ export function inspect(root: Node, now = new Date()): Invoice {
     const cuts = sum(lines.map(changes));
     const slack = 0.006 * lines.length + 0.005;
     const lineTotal = number(totals, 'LineExtensionAmount');
-    const place = 'Toplamlar';
+    const place = t`Toplamlar`;
     // Mal hizmet toplamına kimi program iskontolu, kimi iskontosuz tutarı yazıyor.
     if (lineTotal !== undefined && !near(lineTotal, nets, slack) && !near(lineTotal, nets - cuts, slack)) {
-      say('hata', place, `mal hizmet toplamı ${show(lineTotal)} yazılmış, satırların toplamı ${show(nets)}`);
+      say('hata', place, t`mal hizmet toplamı ${show(lineTotal)} yazılmış, satırların toplamı ${show(nets)}`);
     }
     // Belge iskontosu vergiden önce düşülür, komisyoncu faturasındaki masraflar ise ödenecek tutardan.
     const extra = changes(body);
@@ -363,26 +363,26 @@ export function inspect(root: Node, now = new Date()): Invoice {
       const own = sum(group.map(entry => number(entry,'Amount')));
       // Kimi program bu toplama satırlardakileri de katıyor.
       const inLines = lines.flatMap(line => all(line,'AllowanceCharge')).filter(item => isCharge(item) === charge);
-      equal(place,charge ? 'ek ücret toplamı' : 'iskonto toplamı', number(totals,charge ? 'ChargeTotalAmount' : 'AllowanceTotalAmount'),
+      equal(place,charge ? t`ek ücret toplamı` : t`iskonto toplamı`, number(totals,charge ? 'ChargeTotalAmount' : 'AllowanceTotalAmount'),
         own, 0.006 * (group.length + inLines.length) + 0.005, [own + sum(inLines.map(entry => number(entry,'Amount')))]);
     }
     const before = number(totals, 'TaxExclusiveAmount');
-    equal(place, 'vergisiz tutar', before, nets + extra, slack, [nets, nets + extra + freight(body)]);
+    equal(place, t`vergisiz tutar`, before, nets + extra, slack, [nets, nets + extra + freight(body)]);
     const net = before ?? nets + extra;
     const inclusive = number(totals, 'TaxInclusiveAmount');
     const special = /OZELMATRAH/.test(invoice.type) ? [net] : [];
-    equal(place, 'vergiler dahil tutar', inclusive, net + signed(own), 0.011 * Math.max(1, own.length), [net + collected(own), ...special]);
+    equal(place, t`vergiler dahil tutar`, inclusive, net + signed(own), 0.011 * Math.max(1, own.length), [net + collected(own), ...special]);
     const cut = withheld(body);
     const due = (inclusive ?? net + collected(own)) - cut + (number(totals, 'PayableRoundingAmount') ?? 0) - (number(totals, 'PrepaidAmount') ?? 0);
     const { payable } = invoice;
-    if (payable === undefined) say('hata', place, 'ödenecek tutar yok');
+    if (payable === undefined) say('hata', place, t`ödenecek tutar yok`);
     // Tevkifatı vergiler dahil tutardan baştan düşenler de var.
-    else equal(place, 'ödenecek tutar', payable, due, 0.011, [due + cut, ...(extra && before !== undefined && near(before, nets, slack) ? [due + extra] : [])]);
-    if (cut && !/TEVKIFAT|IADE|SGK/.test(invoice.type)) say('uyarı', 'Tevkifat', `tevkifat var ama fatura tipi ${invoice.type || 'boş'}`);
-    if (!cut && invoice.type === 'TEVKIFAT') say('uyarı', 'Tevkifat', 'fatura tipi TEVKIFAT ama tevkifat tutarı yok');
+    else equal(place, t`ödenecek tutar`, payable, due, 0.011, [due + cut, ...(extra && before !== undefined && near(before, nets, slack) ? [due + extra] : [])]);
+    if (cut && !/TEVKIFAT|IADE|SGK/.test(invoice.type)) say('uyarı', t`Tevkifat`, t`tevkifat var ama fatura tipi ${invoice.type || t`boş`}`);
+    if (!cut && invoice.type === 'TEVKIFAT') say('uyarı', t`Tevkifat`, t`fatura tipi TEVKIFAT ama tevkifat tutarı yok`);
     for (const note of all(body, 'Note')) {
       const words = amountInWords(note.text);
-      if (words !== undefined && payable !== undefined && !near(words, payable, 0.001)) say('uyarı', 'Yazıyla tutar', `notta ${show(words)} yazıyor, ödenecek tutar ${show(payable)}`);
+      if (words !== undefined && payable !== undefined && !near(words, payable, 0.001)) say('uyarı', t`Yazıyla tutar`, t`notta ${show(words)} yazıyor, ödenecek tutar ${show(payable)}`);
     }
   }
 
@@ -406,15 +406,15 @@ export function inspect(root: Node, now = new Date()): Invoice {
   }
 
   function vatGap(): VatGap | undefined {
-    const unit = !currency || LIRA.test(currency) ? 'TL' : currency;
-    const short = (value: number) => new Intl.NumberFormat('tr', { maximumFractionDigits: 2, useGrouping: false }).format(value);
-    const gap = (difference: number) => `${money.format(Math.abs(difference))} ${unit} ${difference > 0 ? 'fazla' : 'eksik'}`;
-    const made = (text: string, difference: number): VatGap => ({ text, short: `KDV ${gap(difference)}` });
+    const unit = !currency || LIRA.test(currency) ? t`TL` : currency;
+    const short = (value: number) => formatted(value, { maximumFractionDigits: 2, useGrouping: false });
+    const gap = (difference: number) => `${money.format(Math.abs(difference))} ${unit} ${difference > 0 ? t`fazla` : t`eksik`}`;
+    const made = (text: string, difference: number): VatGap => ({ text, short: t`KDV ${gap(difference)}` });
 
     function describe(list: Charged[]): VatGap {
       const places = [...new Set(list.map(({ line }) => line).filter(Boolean))];
-      const where = places.length === 1 ? `${places[0]}da ` : places.length ? `${places.length} satırda ` : '';
-      const verb = places.length ? 'hesaplanmış' : 'kesilmiş';
+      const where = places.length === 1 ? t`${places[0]}da ` : places.length ? t`${places.length} satırda ` : '';
+      const verb = places.length ? t`hesaplanmış` : t`kesilmiş`;
       const difference = sum(list.map(({ amount, basis, percent }) => amount - (basis * percent) / 100));
       const rates = [...Map.groupBy(list, ({ percent }) => percent)].map(([percent, same]) => {
         const basis = sum(same.map((one) => one.basis));
@@ -423,12 +423,12 @@ export function inspect(root: Node, now = new Date()): Invoice {
       });
       const [first] = rates;
       if (rates.length > 1) {
-        const which = rates.map(({ written, applied }) => (applied && applied !== written ? `%${written} yerine %${applied}` : `%${written}`)).join(', ');
-        const total = near(difference, 0, 0.011) ? 'tutarlar oranlar arasında yanlış dağıtılmış' : `toplam ${gap(difference)}`;
-        return made(`${where}KDV yazılı oranlara göre ${verb} değil (${which}): ${total}`, difference);
+        const which = rates.map(({ written, applied }) => (applied && applied !== written ? t`%${written} yerine %${applied}` : t`%${written}`)).join(', ');
+        const total = near(difference, 0, 0.011) ? t`tutarlar oranlar arasında yanlış dağıtılmış` : t`toplam ${gap(difference)}`;
+        return made(t`${where}KDV yazılı oranlara göre ${verb} değil (${which}): ${total}`, difference);
       }
-      const applied = first!.applied && first!.applied !== first!.written ? `%${first!.applied} ${verb}` : `tutar bu orana göre ${verb} değil`;
-      return made(`${where}%${first!.written} KDV yazıyor ama ${applied}: ${gap(difference)}`, difference);
+      const applied = first!.applied && first!.applied !== first!.written ? t`%${first!.applied} ${verb}` : t`tutar bu orana göre ${verb} değil`;
+      return made(t`${where}%${first!.written} KDV yazıyor ama ${applied}: ${gap(difference)}`, difference);
     }
 
     // Önce belge toplamında, sonra satırlarda yazılan orana uymayan kalemler, sonra oynanmış matrah.
@@ -463,18 +463,18 @@ export function inspect(root: Node, now = new Date()): Invoice {
       return [vat, vat - cut].some((value) => near(paid - base, value, tolerance));
     });
     const inclusive = number(totals, 'TaxInclusiveAmount');
-    const label = single === undefined ? 'Satırlardaki KDV oranları' : `%${short(single)} KDV`;
+    const label = single === undefined ? t`Satırlardaki KDV oranları` : t`%${short(single)} KDV`;
     if (inclusive !== undefined && inclusive >= goods + extra - cut && !fits(inclusive)) {
       const paid = inclusive - goods - extra;
       const difference = paid - expected;
-      if (single === undefined) return made(`Kesilen KDV satırlarda yazan oranlarla tutmuyor: ${gap(difference)}`, difference);
+      if (single === undefined) return made(t`Kesilen KDV satırlarda yazan oranlarla tutmuyor: ${gap(difference)}`, difference);
       const applied = goods + extra ? short((paid / (goods + extra)) * 100) : '';
-      return made(`${label} yazıyor ama ${applied && applied !== short(single) ? `%${applied} kesilmiş` : 'kesilen tutar buna göre değil'}: ${gap(difference)}`, difference);
+      return made(t`${label} yazıyor ama ${applied && applied !== short(single) ? t`%${applied} kesilmiş` : t`kesilen tutar buna göre değil`}: ${gap(difference)}`, difference);
     }
     const { payable } = invoice;
     if (inclusive === undefined || payable === undefined || cut || extra || number(totals, 'PrepaidAmount')) return;
     const over = payable - inclusive - (number(totals, 'PayableRoundingAmount') ?? 0);
-    if (over > tolerance) return made(`${label} yazıyor ama ödenecek tutar buna göre hesaplanmamış: ${gap(over)}`, over);
+    if (over > tolerance) return made(t`${label} yazıyor ama ödenecek tutar buna göre hesaplanmamış: ${gap(over)}`, over);
     return;
   }
 
@@ -488,10 +488,10 @@ export function inspect(root: Node, now = new Date()): Invoice {
     };
     for (const node of [...totalsOf, ...held, ...(totals ? [totals] : []), ...lines]) visit(node);
     seen.delete(currency);
-    if (seen.size) say('hata', 'Para birimi', `fatura ${currency}, içinde ${[...seen].join(', ')} tutar da var`);
-    if (!LIRA.test(currency) && !at(body, 'PricingExchangeRate/CalculationRate')) say('uyarı', 'Para birimi', `${currency} fatura, kur yazılmamış`);
+    if (seen.size) say('hata', t`Para birimi`, t`fatura ${currency}, içinde ${[...seen].join(', ')} tutar da var`);
+    if (!LIRA.test(currency) && !at(body, 'PricingExchangeRate/CalculationRate')) say('uyarı', t`Para birimi`, t`${currency} fatura, kur yazılmamış`);
   }
-  for (const node of embedded(root)) if (!decode(node)) say('uyarı', 'Ekler', `${node.attribute('filename') || 'adsız ek'} bozuk, açılamadı`);
+  for (const node of embedded(root)) if (!decode(node)) say('uyarı', 'Ekler', t`${node.attribute('filename') || t`adsız ek`} bozuk, açılamadı`);
   const weight: Record<Level, number> = { hata: 0, uyarı: 1, bilgi: 2 };
   findings.sort((a, b) => weight[a.level] - weight[b.level]);
   return invoice;

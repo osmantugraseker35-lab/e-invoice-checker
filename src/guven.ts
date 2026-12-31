@@ -1,5 +1,6 @@
 import { AUTHORITIES } from './kokler.ts';
 import { type Certificate, type List, certificate, list, same, signedBy } from './sertifika.ts';
+import { locale, t, tx } from './dil.ts';
 
 export interface Authority {
   certificate: Certificate;
@@ -40,8 +41,8 @@ const DAY = 86_400_000;
 const FOREIGN: Record<string, string> = { '1.3.6.1.5.5.7.3.1': 'sunucu', '1.3.6.1.5.5.7.3.3': 'yazılım imzalama', '1.3.6.1.5.5.7.3.8': 'zaman damgası', '1.3.6.1.5.5.7.3.9': 'iptal sorgusu yanıtlama' };
 const DOCUMENT = new Set(['1.3.6.1.5.5.7.3.4', '1.3.6.1.5.5.7.3.36', '1.3.6.1.4.1.311.10.3.12', '2.5.29.37.0']);
 
-const day = new Intl.DateTimeFormat('tr', { dateStyle: 'long', timeZone: 'Europe/Istanbul' });
-const title = ({ name, organization }: Certificate['subject']) => name || organization || 'adsız';
+const day = { format: (date: Date | number) => new Intl.DateTimeFormat(locale(), { dateStyle: 'long', timeZone: 'Europe/Istanbul' }).format(date) };
+const title = ({ name, organization }: Certificate['subject']) => name || organization || tx('adsız');
 
 interface Link extends Authority {
   /** Sertifikayı belge getirdi, biz tanımıyoruz. */
@@ -51,7 +52,7 @@ interface Link extends Authority {
 /** Listeyi okur, bu sağlayıcı imzalamamışsa hata verir. */
 export async function readList(bytes: Uint8Array<ArrayBuffer>, issuer: Certificate): Promise<List> {
   const found = list(bytes);
-  if (!same(found.issuerBytes, issuer.subjectBytes) || !(await signedBy(found.signed, issuer))) throw new Error('iptal listesinin imzası tutmuyor');
+  if (!same(found.issuerBytes, issuer.subjectBytes) || !(await signedBy(found.signed, issuer))) throw new Error(t`iptal listesinin imzası tutmuyor`);
   return found;
 }
 
@@ -68,13 +69,13 @@ export class Trust {
   /** `others`, belgenin yanında getirdiği sertifikalar. `time` yoksa şimdiye bakılır. */
   async judge(leaf: Certificate, others: Certificate[] = [], time?: Date): Promise<Judgement> {
     const out: Judgement = { trusted: false, problems: [], doubts: [], notes: [] };
-    if (leaf.usage !== undefined && !(leaf.usage & SIGN)) out.problems.push('sertifika imza atmak için verilmemiş');
+    if (leaf.usage !== undefined && !(leaf.usage & SIGN)) out.problems.push(t`sertifika imza atmak için verilmemiş`);
     const foreign = leaf.purposes.find((purpose) => FOREIGN[purpose]);
-    if (foreign && !leaf.purposes.some((purpose) => DOCUMENT.has(purpose))) out.problems.push(`sertifika belge imzalamak için değil, ${FOREIGN[foreign]} için verilmiş`);
-    if (!time && leaf.to < new Date()) out.doubts.push(`imza zamanı yok ve sertifikanın süresi ${day.format(leaf.to)} günü dolmuş, geçerliyken imzalandığı kanıtlanamaz`);
-    if (!time && leaf.from > new Date()) out.problems.push(`sertifikanın geçerliliği ${day.format(leaf.from)} günü başlayacak`);
+    if (foreign && !leaf.purposes.some((purpose) => DOCUMENT.has(purpose))) out.problems.push(t`sertifika belge imzalamak için değil, ${tx(FOREIGN[foreign]!)} için verilmiş`);
+    if (!time && leaf.to < new Date()) out.doubts.push(t`imza zamanı yok ve sertifikanın süresi ${day.format(leaf.to)} günü dolmuş, geçerliyken imzalandığı kanıtlanamaz`);
+    if (!time && leaf.from > new Date()) out.problems.push(t`sertifikanın geçerliliği ${day.format(leaf.from)} günü başlayacak`);
     if (leaf.own && !this.#authorities.some(({ certificate }) => same(certificate.bytes, leaf.bytes))) {
-      out.notes.push('sertifika kendi kendini imzalamış, böylesini herkes üretebilir, kimin imzaladığı bilinemez');
+      out.notes.push(t`sertifika kendi kendini imzalamış, böylesini herkes üretebilir, kimin imzaladığı bilinemez`);
       return out;
     }
     const given = others.filter((other) => other !== leaf).map((certificate): Link => ({ certificate, root: false, list: '', given: true }));
@@ -86,7 +87,7 @@ export class Trust {
       const link = await this.#issuer(below, pool, chain.length, at);
       if (typeof link === 'string') {
         if (link) out.problems.push(link);
-        else out.notes.push(`sertifikayı veren tanınmıyor (${title(below.issuer)}), kimin imzaladığı kanıtlanamadı`);
+        else out.notes.push(t`sertifikayı veren tanınmıyor (${title(below.issuer)}), kimin imzaladığı kanıtlanamadı`);
         return out;
       }
       chain.push(link);
@@ -94,7 +95,7 @@ export class Trust {
       below = link.certificate;
     }
     out.trusted = true;
-    out.notes.push(`sertifikayı ${title(leaf.issuer)} vermiş, güvenilir`);
+    out.notes.push(t`sertifikayı ${title(leaf.issuer)} vermiş, güvenilir`);
     await this.#revocation(leaf, chain, time, out);
     return out;
   }
@@ -105,17 +106,17 @@ export class Trust {
     let problem = '';
     for (const link of named) {
       const { certificate, given } = link;
-      if (depth > 4) return 'sertifika zinciri fazla uzun';
+      if (depth > 4) return t`sertifika zinciri fazla uzun`;
       if (!(await signedBy(below.signed, certificate))) {
-        if (!given) problem ||= `sertifika sahte, ${title(below.issuer)} adını taşıyor ama onun imzası tutmuyor`;
+        if (!given) problem ||= t`sertifika sahte, ${title(below.issuer)} adını taşıyor ama onun imzası tutmuyor`;
         continue;
       }
       if (given && (!certificate.authority || certificate.depth < depth || (certificate.usage !== undefined && !(certificate.usage & CERTIFY)))) {
-        problem = `sertifikayı veren ${title(certificate.subject)}, sertifika vermeye yetkili değil`;
+        problem = t`sertifikayı veren ${title(certificate.subject)}, sertifika vermeye yetkili değil`;
         continue;
       }
       if (at < certificate.from || at > certificate.to) {
-        problem = `imza atıldığında sertifikayı veren ${title(certificate.subject)} geçerli değilmiş`;
+        problem = t`imza atıldığında sertifikayı veren ${title(certificate.subject)} geçerli değilmiş`;
         continue;
       }
       return link;
@@ -129,22 +130,22 @@ export class Trust {
       const below = at ? chain[at - 1]!.certificate : leaf;
       const gone = found?.find(below.serial);
       if (gone) {
-        const what = at ? `sertifikayı veren ${title(below.subject)}` : 'sertifika';
-        const why = STOLEN.has(gone.reason) ? ', anahtarı çalınmış' : '';
-        const done = gone.reason === HOLD ? 'askıya alınmış' : 'iptal edilmiş';
+        const what = at ? t`sertifikayı veren ${title(below.subject)}` : t`sertifika`;
+        const why = STOLEN.has(gone.reason) ? t`, anahtarı çalınmış` : '';
+        const done = gone.reason === HOLD ? t`askıya alınmış` : t`iptal edilmiş`;
         const early = time && time < gone.at;
         // Anahtarı ele geçiren imza zamanını geriye yazabilir, zaman damgası da denetlenmiyor.
-        if (early && why) out.doubts.push(`${what} ${day.format(gone.at)} günü ${done}${why}, imzanın bundan önce atıldığı kanıtlanamaz: imza zamanını imzalayan kendisi yazar, güvenilir zaman damgası yok`);
-        else if (early) out.notes.push(`${what} imzadan sonra ${day.format(gone.at)} günü ${done}, imza zamanını imzalayan kendisi yazar`);
-        else out.problems.push(`${what} ${time ? 'imzadan önce ' : ''}${day.format(gone.at)} günü ${done}${why}`);
+        if (early && why) out.doubts.push(t`${what} ${day.format(gone.at)} günü ${done}${why}, imzanın bundan önce atıldığı kanıtlanamaz: imza zamanını imzalayan kendisi yazar, güvenilir zaman damgası yok`);
+        else if (early) out.notes.push(t`${what} imzadan sonra ${day.format(gone.at)} günü ${done}, imza zamanını imzalayan kendisi yazar`);
+        else out.problems.push(t`${what} ${time ? t`imzadan önce ` : ''}${day.format(gone.at)} günü ${done}${why}`);
         if (!at) return;
       } else if (at && !found) {
-        out.notes.push(`${title(below.subject)} için iptal listesine ulaşılamadı, bu sağlayıcının sertifikasının iptal edilip edilmediğine bakılamadı`);
+        out.notes.push(t`${title(below.subject)} için iptal listesine ulaşılamadı, bu sağlayıcının sertifikasının iptal edilip edilmediğine bakılamadı`);
       } else if (!at) {
-        if (leaf.to < new Date()) out.notes.push(`sertifikanın süresi ${day.format(leaf.to)} günü dolmuş, süresi dolanlar iptal listesinde tutulmadığı için iptaline bakılamadı`);
-        else if (!found) out.notes.push('iptal listesine ulaşılamadı, sertifikanın iptal edilip edilmediğine bakılamadı');
-        else if (found.next && Date.now() - found.next.getTime() > DAY) out.notes.push(`sertifika ${day.format(found.from)} günkü iptal listesinde yok, daha yeni liste alınamadı`);
-        else out.notes.push(`sertifika iptal edilmemiş, bakılan liste ${day.format(found.from)} tarihli`);
+        if (leaf.to < new Date()) out.notes.push(t`sertifikanın süresi ${day.format(leaf.to)} günü dolmuş, süresi dolanlar iptal listesinde tutulmadığı için iptaline bakılamadı`);
+        else if (!found) out.notes.push(t`iptal listesine ulaşılamadı, sertifikanın iptal edilip edilmediğine bakılamadı`);
+        else if (found.next && Date.now() - found.next.getTime() > DAY) out.notes.push(t`sertifika ${day.format(found.from)} günkü iptal listesinde yok, daha yeni liste alınamadı`);
+        else out.notes.push(t`sertifika iptal edilmemiş, bakılan liste ${day.format(found.from)} tarihli`);
       }
     }
   }

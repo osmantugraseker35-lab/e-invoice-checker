@@ -1,3 +1,4 @@
+import { t } from '../src/dil.ts';
 /** Faturanın kendi HTML'i ve betikleri ayrı bir kökende, ağa çıkamadan çalışır. */
 const POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; form-action 'none'";
 
@@ -61,7 +62,7 @@ export class Frame {
     const doctype = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] ?? '';
     const frame = document.createElement('iframe');
     frame.sandbox.add('allow-scripts', 'allow-modals');
-    frame.title = 'Faturanın görünümü';
+    frame.title = t`Faturanın görünümü`;
     this.#width = Math.min(Math.max(PAPER, this.#place.clientWidth), WIDEST);
     this.#height = 0;
     frame.style.width = `${this.#width}px`;
