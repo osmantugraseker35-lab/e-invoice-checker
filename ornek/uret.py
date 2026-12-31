@@ -8,6 +8,8 @@ iptal.xml      sertifikası imzadan önce iptal edilmiş
 oynanmis.xml   aynı fatura, imzadan sonra IBAN'ı değiştirilmiş
 hatali.xml     imzasız, hesabı ve kimlikleri yanlış, kendi görünümü yok
 kdv.xml        imzasız, %20 yazıp %21 KDV kesilmiş
+urun.xml       imzasız, ekmek ve süt %20 ile
+iki-1, iki-2   imzasız, aynı ürün iki faturada iki ayrı oranla
 
 Örneklerin sertifikasını uydurma bir sağlayıcı verir: kok.ts onun sertifikası, ornek.crl iptal listesi.
 test/sertifikalar.json, güven denetiminin sınandığı sertifikaları ve listeleri taşır.
@@ -170,6 +172,17 @@ def sign(xml, key, certificate):
     return etree.tostring(signed.getroottree(), encoding="UTF-8", xml_declaration=True).decode()
 
 
+def rate_samples(seller, buyer, declaration, save):
+    """Hesabı doğru, yalnızca oranı şüpheli faturalar."""
+    for name, number, day, rows in [
+        ("urun", 5, "2026-12-30", [("Tam buğday ekmeği", 40, "C62", 12, 20), ("Süt 1 lt", 24, "C62", 30, 20), ("Ekmek kızartma makinesi", 1, "C62", 900, 20)]),
+        ("iki-1", 6, "2026-03-12", [("Kabartma tozu, 1 kg", 10, "PA", 90, 10)]),
+        ("iki-2", 7, "2026-04-02", [("Kabartma tozu, 1 kg", 10, "PA", 95, 20)]),
+    ]:
+        text = invoice(f"ORN202600000000{number}", f"00000000-0000-4000-8000-00000000000{number}", day, "Örnek belgedir, mali değeri yoktur.", seller + buyer, rows, IBAN)
+        save(f"{name}.xml", declaration + text)
+
+
 def main():
     view = re.search(r"`(.*)`", (HERE.parent / "src/gorunum.ts").read_text("utf8"), re.S)[1]
     save = lambda name, text: (HERE / name).write_text(text, "utf8", newline="\n")
@@ -183,6 +196,7 @@ def main():
         [("Tam buğday unu, 25 kg çuval", 8, "C62", 640, 1, 5), ("Kuru maya, 500 g", 12, "PA", 92.5, 10), ("Hamur yoğurma kazanı, 20 litre", 1, "C62", 2030, 20)],
         IBAN, view,
     )
+    rate_samples(seller, buyer, declaration, save)
     top, key, other = ec.generate_private_key(ec.SECP384R1()), rsa.generate_private_key(65537, 2048), ec.generate_private_key(ec.SECP384R1())
     root = certify(subject("Örnek Sertifika Sağlayıcısı"), top, ca=True)
     who = subject("ÖRNEK DEĞİRMEN GIDA SAN. VE TİC. LTD. ŞTİ.", "1234567890")

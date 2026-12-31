@@ -2,6 +2,7 @@ import type { Node } from './dugum.ts';
 import { type Attachment, type Finding, type Invoice, attachments, inspect, unwrap } from './fatura.ts';
 import { VIEW } from './gorunum.ts';
 import { Trust } from './guven.ts';
+import { comparable } from './oran.ts';
 import { type Signature, signatures } from './imza.ts';
 import { parse } from './xml.ts';
 import { Stylesheet, XSL } from './xslt.ts';
@@ -119,5 +120,35 @@ export function repeats<Kind extends Pick<Opened, 'name' | 'invoice'>>(list: Kin
   };
   check('ETTN', ({ invoice }) => invoice.uuid.toLowerCase());
   check('fatura numarası', ({ invoice }) => (invoice.id && invoice.supplier.id ? `${invoice.kind} ${invoice.supplier.id} ${invoice.id}` : ''));
+  return out;
+}
+
+const day = (date: string) => date.slice(0, 10).split('-').reverse().join('.');
+
+/**
+ * Aynı satıcının aynı ürünü farklı oranla sattığı yerler, tek faturanın satırları arasında da.
+ * Hangisinin doğru olduğu buradan bilinemez.
+ */
+export function rateClashes<Kind extends Pick<Opened, 'invoice'>>(list: Kind[]): Map<Kind, Finding[]> {
+  const out = new Map<Kind, Finding[]>();
+  const all = list.flatMap((opened) => {
+    const { id } = opened.invoice.supplier;
+    return !id || /^(?:1{11}|2{10})$/.test(id) ? [] : opened.invoice.sold.map((sold) => ({ opened, sold, key: `${id} ${sold.key}` }));
+  });
+  for (const same of Map.groupBy(all, ({ key }) => key).values()) {
+    if (new Set(same.map(({ sold }) => sold.rate)).size < 2) continue;
+    const said = new Set<Kind>();
+    for (const { opened, sold } of same) {
+      if (said.has(opened)) continue;
+      const own = same.find((other) => other.opened === opened && other.sold.rate !== sold.rate);
+      const other = own ?? same.find((one) => one.opened !== opened && one.sold.rate !== sold.rate && comparable(one.opened.invoice.date, opened.invoice.date));
+      if (!other) continue;
+      said.add(opened);
+      const text = own
+        ? `Aynı ürün bu faturada ${sold.line}. satırda %${sold.rate}, ${own.sold.line}. satırda %${own.sold.rate}.`
+        : `Aynı ürün ${day(other.opened.invoice.date)} tarihli faturada %${other.sold.rate}, burada %${sold.rate}.`;
+      out.set(opened, [...(out.get(opened) ?? []), { level: 'uyarı', place: sold.name || 'Ürün', text }]);
+    }
+  }
   return out;
 }

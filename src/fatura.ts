@@ -1,5 +1,6 @@
 import { Node } from './dugum.ts';
 import { DS } from './imza.ts';
+import { type Sold, plainName, unusualRates } from './oran.ts';
 import { amountInWords } from './yazi.ts';
 
 export type Level = 'hata' | 'uyarı' | 'bilgi';
@@ -33,6 +34,8 @@ export interface Invoice {
   findings: Finding[];
   /** Yazılan KDV oranıyla kesilen tutar tutmuyorsa tek cümlelik özeti. */
   vat: VatGap | undefined;
+  /** Oranı başka faturalarla karşılaştırılabilen satırlar. */
+  sold: Sold[];
 }
 
 export interface VatGap {
@@ -162,6 +165,7 @@ export function inspect(root: Node, now = new Date()): Invoice {
     lines: lines.length || all(body, 'DespatchLine').length,
     findings,
     vat: undefined,
+    sold: [],
   };
   if (!kind) {
     say('hata', 'Belge', body ? `<${body.name}> bilinen bir e-belge değil` : 'belge boş');
@@ -383,6 +387,23 @@ export function inspect(root: Node, now = new Date()): Invoice {
   }
 
   invoice.vat = vatGap();
+  invoice.sold = sold();
+  for (const { place, text } of unusualRates(invoice.sold, date)) say('uyarı', place, text);
+
+  /** İstisna, tevkifat, özel matrah, ihracat ve iadede oran başka kurallara bağlıdır, o satırlar alınmaz. */
+  function sold(): Sold[] {
+    if (invoice.type !== 'SATIS' || /IHRACAT|YOLCU/.test(invoice.profile) || all(body, 'WithholdingTaxTotal').length) return [];
+    return lines.flatMap((line, index) => {
+      const vats = all(line, 'TaxTotal').flatMap(taxes).filter(({ code }) => code === '0015');
+      const [vat] = vats;
+      if (vats.length !== 1 || !vat?.percent || all(line, 'WithholdingTaxTotal').length) return [];
+      if (text(vat.node, 'TaxCategory/TaxExemptionReasonCode') || text(vat.node, 'TaxCategory/TaxExemptionReason')) return [];
+      const name = text(line, 'Item/Name');
+      const code = ['SellersItemIdentification', 'ManufacturersItemIdentification'].map((path) => text(line, `Item/${path}/ID`)).find(Boolean);
+      const key = code ? `kod ${code}` : plainName(name) && `ad ${plainName(name)}`;
+      return key ? [{ key, name, rate: vat.percent, line: index + 1 }] : [];
+    });
+  }
 
   function vatGap(): VatGap | undefined {
     const unit = !currency || LIRA.test(currency) ? 'TL' : currency;

@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { type Failed, type Opened, inert, open, reason, render, repeats, signedByOther, verdict } from './belge.ts';
+import { type Failed, type Opened, inert, open, rateClashes, reason, render, repeats, signedByOther, verdict } from './belge.ts';
 import { Trust } from './guven.ts';
+import { LIST_DATE } from './oranlar.ts';
 
 const HELP = `suret <dosya ya da klasör>...
 
@@ -58,6 +59,7 @@ async function main(): Promise<number> {
     for await (const found of open(path, new Uint8Array(readFileSync(path)), trust)) 'error' in found ? bad.push(found) : good.push(found);
   }
   const again = repeats(good);
+  const clashes = rateClashes(good);
   const report = good.map((opened) => {
     const { name, invoice, signatures } = opened;
     const other = signedByOther(opened);
@@ -65,7 +67,7 @@ async function main(): Promise<number> {
     return {
       name,
       ...invoice,
-      findings: repeated ? [...invoice.findings, repeated] : invoice.findings,
+      findings: [...invoice.findings, ...(clashes.get(opened) ?? []), ...(repeated ? [repeated] : [])],
       signature: verdict(opened),
       signatures: signatures.map(({ valid, trusted, problems, doubts, notes, certificate, time, algorithm }) => ({
         valid,
@@ -107,6 +109,7 @@ async function main(): Promise<number> {
       for (const { level, place, text } of findings) console.log(`  ${level.padEnd(6)} ${place}: ${text}`);
       console.log();
     }
+    if (good.some(({ invoice }) => invoice.sold.length)) console.log(`KDV oran listesinin tarihi ${LIST_DATE.split('-').reverse().join('.')}, uyarıları bağlayıcı değildir.`);
     for (const { name, error } of bad) console.log(`${name}\n  açılamadı: ${error}\n`);
     const wrong = report.filter(({ findings, signature }) => signature === 'geçersiz' || findings.some(({ level }) => level === 'hata')).length;
     console.log(`${report.length} belge, ${wrong} sorunlu${bad.length ? `, ${bad.length} dosya açılamadı` : ''}`);

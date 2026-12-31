@@ -1,4 +1,4 @@
-import { type Attachment, type Finding, inert, repeats, signedByOther, verdict } from '../src/index.ts';
+import { type Attachment, type Finding, LIST_DATE, inert, rateClashes, repeats, signedByOther, verdict } from '../src/index.ts';
 import type { Result } from './guven-tip.ts';
 import { Frame } from './cerceve.ts';
 import type { Row } from './isci.ts';
@@ -21,6 +21,7 @@ const STAMP = { geçerli: 'İMZA GEÇERLİ', belirsiz: 'İMZALAYAN BELİRSİZ', 
 const helper = new Helpers();
 let rows: Row[] = [];
 let repeated = new Map<Row, Finding>();
+let clashes = new Map<Row, Finding[]>();
 let shown: Row | undefined;
 let page = '';
 let turn = 0;
@@ -51,7 +52,7 @@ const reportFindings = (row: Row): Finding[] => {
 };
 const findings = (row: Row): Finding[] => {
   const again = repeated.get(row);
-  return again ? [...row.invoice.findings, again] : row.invoice.findings;
+  return [...row.invoice.findings, ...(clashes.get(row) ?? []), ...(again ? [again] : [])];
 };
 
 function summary(row: Row): string {
@@ -99,6 +100,8 @@ function show(row: Row): void {
     }),
   );
   if (!found.length) find('bulgular').append(make('li', 'Denetlenebilen kalemlerde tutarsızlık bulunmadı.'));
+
+  find('oran-tarihi').textContent = `KDV oran listesinin tarihi ${day(LIST_DATE)}. Oran uyarıları bağlayıcı değildir.`;
 
   find('ekler').replaceChildren();
   find('gorunum').hidden = true;
@@ -233,6 +236,7 @@ async function load(sources: Source[], sample = ''): Promise<void> {
     search.value = '';
     onlyBad.checked = false;
     repeated = repeats(rows);
+    clashes = rateClashes(rows);
     fill();
     show(rows[0]!);
   };
@@ -250,8 +254,8 @@ async function load(sources: Source[], sample = ''): Promise<void> {
   });
 }
 
-async function example(name: string): Promise<void> {
-  await load([{ name: `${name}.xml`, arrayBuffer: async () => (await fetch(`ornek/${name}.xml`)).arrayBuffer() }], name);
+async function example(names: string): Promise<void> {
+  await load(names.split(' ').map((name) => ({ name: `${name}.xml`, arrayBuffer: async () => (await fetch(`ornek/${name}.xml`)).arrayBuffer() })), names);
 }
 
 find('sec').addEventListener('click', () => picker.click());

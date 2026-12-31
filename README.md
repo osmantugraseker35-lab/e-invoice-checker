@@ -107,7 +107,18 @@ Yazılan KDV oranıyla kesilen tutar tutmuyorsa sayfanın üstünde tek cümleyl
 
 Suret satır ve belge düzeyindeki vergileri, tevkifatları, iskontoları ve ek ücretleri denetler. Örneğin 1.000 TL matrahta %20 yazıp 210 TL hesaplanmışsa karşılığı %21, beklenen 200 TL ve fark 10 TL fazla olarak gösterilir. Fark o kaleme aittir. Satır ve belge uyarılarını birbirine eklemeyin.
 
-İskonto ve ek ücret çarpanı 0,05 ise oran %5 kabul edilir. Birim başına sabit vergi için miktar ile birim tutar çarpılır. Kuruş yuvarlamaları için 0,011 tolerans kullanılır. Matrah eksikse basit işlemlerde net tutar üzerinden tahmin belirtilir. Birleşik vergiler, özel matrah ve tevkifat iadesi ayrıca incelenmelidir. Bu kontrol XML içindeki aritmetik uyumu gösterir. Ürün için hangi oranın kanunen uygulanacağını belirlemez.
+İskonto ve ek ücret çarpanı 0,05 ise oran %5 kabul edilir. Birim başına sabit vergi için miktar ile birim tutar çarpılır. Kuruş yuvarlamaları için 0,011 tolerans kullanılır. Matrah eksikse basit işlemlerde net tutar üzerinden tahmin belirtilir. Birleşik vergiler, özel matrah ve tevkifat iadesi ayrıca incelenmelidir. Bu kontrol XML içindeki aritmetik uyumu gösterir.
+
+## Şüpheli oran uyarıları
+
+İki uyarı daha verilir. İkisi de "uyarı"dır, belge bunlar yüzünden sorunlu sayılmaz ve bağlayıcı değildir.
+
+- **Ürün adına göre oran.** "Ekmek genelde %1 KDV'li, burada %20 yazıyor. Kontrol et." Tanınan ürünler: ekmek, un, süt, yoğurt, peynir, tereyağı, yumurta, zeytinyağı ve ayçiçek yağı, başlıca sebze ve meyveler, bakliyat, pirinç, bulgur, şeker, makarna (%1); diş macunu ve fırçası, bebek bezi, hijyenik ped, kurşun kalem, okul defteri (%10). Liste [`src/oranlar.ts`](src/oranlar.ts) dosyasında, kaynağı ve tarihiyle. Gıdada 14 Şubat 2022, öbürlerinde 10 Temmuz 2023 öncesi faturaya bakılmaz.
+- **Aynı ürün, farklı oran.** Aynı satıcının aynı ürün kodu (yoksa aynı adı) iki ayrı oranla kesilmişse, birlikte açılan faturalarda ya da tek faturanın satırlarında gösterilir. Arada genel bir oran değişikliği olan ya da 10 Temmuz 2023 öncesine uzanan iki fatura karşılaştırılmaz.
+
+Yalnızca `SATIS` tipi faturalara bakılır; istisna, tevkifat, iade, ihracat, özel matrah ve %0 satırlarda susulur.
+
+Bilemedikleri: ürünün gerçekte ne olduğunu (yalnızca adı okur, adda tanımadığı tek bir sözcük varsa susar), satışın lokantada ya da toptan yapıldığını (gıdada %8 ve %10'a bu yüzden ses çıkmaz), sonradan değişen oranları. Hangi oranın doğru olduğuna mali müşaviriniz karar verir.
 
 ## Listede olmayan sağlayıcı
 
@@ -130,6 +141,8 @@ Denetim o anda görüntülediğiniz belge için çalışır. CSV ve Excel raporl
 Windows: [download suret.exe](https://github.com/osmantugraseker35-lab/suret/releases/latest/download/suret.exe). No installer, works offline, needs WebView2. The file is unsigned, so Windows warns on first run. It checks GitHub for a new version at startup and updates itself.
 
 Opens Turkish e-invoice files (UBL-TR XML) in the browser, renders them with their embedded XSLT, and checks totals, tax numbers, IBAN and the XAdES signature, including the certificate chain and the revocation lists of the Turkish authorities. Several invoices can be exported to Excel. Nothing is uploaded. The XSLT 1.0 engine is written from scratch because Chrome dropped its own.
+
+It also warns, without calling the invoice faulty, when a well-known product (bread, milk, diapers and a few others) carries a rate other than the one in the official lists, and when one seller charges the same product at two different rates. The list is in `src/oranlar.ts` with its source and date. It only reads the product name, stays quiet when unsure, and is not tax advice.
 
 ## Geliştirme
 
