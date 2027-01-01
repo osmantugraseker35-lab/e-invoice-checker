@@ -220,7 +220,8 @@ function report(lines: string[], wrong: boolean): void {
 
 let loaded: { sources: Source[]; sample: string } | undefined;
 
-async function load(sources: Source[], sample = '', open = 0): Promise<void> {
+/** `keep`: aynı dosyalar yeniden okunuyorsa arama ve süzgeç olduğu gibi kalır. */
+async function load(sources: Source[], sample = '', open = 0, keep = false): Promise<void> {
   const mine = ++turn;
   loaded = { sources, sample };
   clearTimeout(slow);
@@ -241,8 +242,10 @@ async function load(sources: Source[], sample = '', open = 0): Promise<void> {
     report(failed, failed.length > 0);
     if (!next.length) return;
     rows = next;
-    search.value = '';
-    onlyBad.checked = false;
+    if (!keep) {
+      search.value = '';
+      onlyBad.checked = false;
+    }
     repeated = repeats(rows);
     clashes = rateClashes(rows);
     fill();
@@ -375,7 +378,7 @@ langButton.addEventListener('click', () => {
   history.replaceState(null, '', url);
   setLanguage(next);
   translate();
-  if (loaded) void load(loaded.sources, loaded.sample, shown ? Math.max(0, rows.indexOf(shown)) : 0);
+  if (loaded) void load(loaded.sources, loaded.sample, shown ? Math.max(0, rows.indexOf(shown)) : 0, true);
 });
 themeButton.hidden = false;
 langButton.hidden = false;
