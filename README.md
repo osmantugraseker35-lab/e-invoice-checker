@@ -55,7 +55,7 @@ hatali.xml
   ...
 ```
 
-Here the file is unsigned, the buyer's TCKN and the IBAN are invalid, and line 1 states 8,700.00 where the arithmetic gives 7,250.00. The exit code is 0 with no problems, 1 if there is an error or the signature is invalid, 2 if a file could not be opened. In `--json` output the `level` and `signature` values stay Turkish (`hata`, `geçersiz`) in both languages.
+Here the file is unsigned, the buyer's TCKN and the IBAN are invalid, and line 1 states 8,700.00 where the arithmetic gives 7,250.00. The exit code is 0 with no problems, 1 if there is an error or the signature is invalid, 2 if a file could not be opened. In `--json` output the `kind`, `level` and `signature` values stay Turkish (`Fatura`, `hata`, `geçersiz`) in both languages; only the text meant for reading is translated.
 
 As a library:
 

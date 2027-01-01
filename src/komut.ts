@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Failed, type Opened, inert, open, rateClashes, reason, render, repeats, signedByOther, verdict } from './belge.ts';
+import { KINDS } from './fatura.ts';
 import { Trust } from './guven.ts';
 import { LIST_DATE } from './oranlar.ts';
 import { language, locale, setLanguage, shortDate, t, tx } from './dil.ts';
@@ -124,7 +125,9 @@ async function main(): Promise<number> {
     }
   }
 
-  if (values.json) console.log(JSON.stringify({ documents: report, unreadable: bad }, undefined, 2));
+  // JSON'u programlar okur: belge türü her dilde Türkçe adıyla kalır.
+  const documents = report.map((entry, at) => ({ ...entry, kind: KINDS[good[at]!.root.children.find(({ kind }) => kind === 'element')?.local ?? ''] ?? '' }));
+  if (values.json) console.log(JSON.stringify({ documents, unreadable: bad }, undefined, 2));
   else {
     const money = new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const label = language() === 'en' ? 'signature  ' : 'imza   ';

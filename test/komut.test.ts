@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -35,4 +36,23 @@ test('--json anahtarları ve düzey adları dile göre değişmez', () => {
   assert.deepEqual(Object.keys(en), Object.keys(tr));
   assert.equal(en.signature, 'imzasız');
   assert.deepEqual(en.findings.map(({ level }: { level: string }) => level), tr.findings.map(({ level }: { level: string }) => level));
+});
+
+test('--json değerleri ve çıkış kodu dile göre değişmez, yalnızca okunacak metinler çevrilir', () => {
+  const values = (lang: string, file: string) => {
+    const { status, stdout } = run('--json', '--lang', lang, path(`ornek/${file}`));
+    const { documents, unreadable } = JSON.parse(stdout);
+    for (const { vat, findings, signatures } of documents) {
+      delete vat?.text;
+      delete vat?.short;
+      for (const finding of findings) delete finding.place, delete finding.text;
+      for (const signature of signatures) delete signature.problems, delete signature.doubts, delete signature.notes;
+    }
+    return { status, documents, unreadable: unreadable.length };
+  };
+  for (const file of readdirSync(path('ornek')).filter((name) => name.endsWith('.xml'))) {
+    const english = values('en', file);
+    assert.deepEqual(english, values('tr', file), file);
+    for (const { kind } of english.documents) assert.equal(kind, 'Fatura', file);
+  }
 });

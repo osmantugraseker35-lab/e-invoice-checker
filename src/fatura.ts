@@ -53,7 +53,7 @@ interface Charged {
   line: string;
 }
 
-const KINDS: Record<string, string> = {
+export const KINDS: Record<string, string> = {
   Invoice: 'Fatura',
   CreditNote: 'Müstahsil makbuzu',
   DespatchAdvice: 'İrsaliye',
