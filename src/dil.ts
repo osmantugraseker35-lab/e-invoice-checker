@@ -1,5 +1,5 @@
 /**
- * Arayüzün dili. Kütüphane ve komut satırı Türkçedir; sayfa isterse İngilizceye çevirir.
+ * Arayüzün dili. Kütüphane Türkçe başlar; sayfa ve komut satırı İngilizceyle açar.
  * Kaynakta Türkçe metin t`...` ile yazılır, karşılığı en.ts'te `{0}`, `{1}` yer tutucularıyla durur.
  */
 import { EN } from './en.ts';

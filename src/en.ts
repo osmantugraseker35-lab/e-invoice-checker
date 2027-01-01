@@ -427,4 +427,9 @@ export const EN: Record<string, string> = {
   'İptal listesinin süresi geçmiş.': 'The revocation list has expired.',
   'İptal listesi okunamadı.': 'The revocation list could not be read.',
   'Zincir için geçerli ve imzalı listeler eksik veya doğrulanamadı.': 'Valid signed lists for the chain are missing or could not be verified.',
+  '{0} belge, {1} sorunlu': 'documents: {0}, with problems: {1}',
+  ', {0} dosya açılamadı': ', files not opened: {0}',
+  'açılamadı: {0}': 'could not be opened: {0}',
+  'KDV oran listesinin tarihi {0}, uyarıları bağlayıcı değildir.': 'VAT rate list dated {0}. Rate warnings are advisory only.',
+  '{0}: belgenin görünüm şablonu çalışmadı ({1}), suret\'in görünümü kullanıldı': '{0}: the view template of the document did not run ({1}), the built-in view was used',
 };

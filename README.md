@@ -12,7 +12,7 @@ e-Fatura, e-Arşiv and e-İrsaliye are Turkey's electronic invoice and waybill f
 
 Opening the XML in a browser used to be enough. [Chrome removed XSLT support](https://developer.chrome.com/docs/web-platform/deprecating-xslt) and Chrome 159 has no `XSLTProcessor`. The checker contains an XSLT 1.0 engine written for this and shows the invoice with its own template. If there is no template, or it fails, a built-in view is used.
 
-The page and the app open in English; the button next to the theme switch changes to Turkish. The command line tool speaks Turkish.
+The page and the app open in English; the button next to the theme switch changes to Turkish. The command line tool writes English too, and `--lang tr` switches it to Turkish.
 
 ## Download
 
@@ -40,23 +40,22 @@ suret fatura.xml              print the problems
 suret ocak/ subat.zip         folders and zip files
 suret ocak/ --html cikti/     write the views as HTML
 suret ocak/ --json
-suret ocak/ --cevrimdisi      do not download revocation lists
+suret ocak/ --offline         do not download revocation lists
+suret fatura.xml --lang tr    the same in Turkish
 ```
-
-The output is in Turkish:
 
 ```
 $ suret hatali.xml
 hatali.xml
-  Fatura ORN2026000000002, ÖRNEK DEĞİRMEN GIDA SAN. VE TİC. LTD. ŞTİ., 9.881,40 TRY
-  imza   imzasız
-  hata   Alıcı: TCKN 10000000147 geçerli değil, son hanesi tutmuyor
-  hata   IBAN: TR330006100519784657841326 geçerli değil, ödeme yapmadan önce satıcıya sorun
-  hata   1. satır: tutar 8.700,00 yazılmış, hesaba göre 7.250,00
+  Invoice ORN2026000000002, ÖRNEK DEĞİRMEN GIDA SAN. VE TİC. LTD. ŞTİ., 9,881.40 TRY
+  signature  unsigned
+  error   Buyer: TCKN 10000000147 is not valid, the check digit is wrong
+  error   IBAN: TR330006100519784657841326 is not valid, ask the seller before paying
+  error   line 1: amount is written as 8,700.00, the calculation gives 7,250.00
   ...
 ```
 
-Here the file is unsigned, the buyer's TCKN and the IBAN are invalid, and line 1 states 8,700.00 where the arithmetic gives 7,250.00. The exit code is 0 with no problems, 1 if there is an error or the signature is invalid, 2 if a file could not be opened.
+Here the file is unsigned, the buyer's TCKN and the IBAN are invalid, and line 1 states 8,700.00 where the arithmetic gives 7,250.00. The exit code is 0 with no problems, 1 if there is an error or the signature is invalid, 2 if a file could not be opened. In `--json` output the `level` and `signature` values stay Turkish (`hata`, `geçersiz`) in both languages.
 
 As a library:
 
@@ -207,11 +206,14 @@ suret fatura.xml              sorunları yazar
 suret ocak/ subat.zip         klasör ve zip
 suret ocak/ --html cikti/     görünümleri HTML olarak yazar
 suret ocak/ --json
-suret ocak/ --cevrimdisi      iptal listelerini indirmez
+suret ocak/ --offline         iptal listelerini indirmez
+suret fatura.xml --lang tr    Türkçe yazar
 ```
 
+Komut satırı İngilizce yazar, `--lang tr` ile Türkçeye geçer:
+
 ```
-$ suret hatali.xml
+$ suret hatali.xml --lang tr
 hatali.xml
   Fatura ORN2026000000002, ÖRNEK DEĞİRMEN GIDA SAN. VE TİC. LTD. ŞTİ., 9.881,40 TRY
   imza   imzasız
